@@ -1,0 +1,214 @@
+import { createServer } from "node:http";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { parseCommand } from "./parser.js";
+import { createStore } from "./state.js";
+import { loadManifest } from "./studies.js";
+
+const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+export const manifestPath = path.resolve(moduleDir, "../web/public/studies/manifest.json");
+
+function send(res, status, body, headers = {}) {
+  const payload = JSON.stringify(body);
+  res.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "access-control-allow-origin": "*",
+    "access-control-allow-methods": "GET, POST, OPTIONS",
+    "access-control-allow-headers": "content-type",
+    ...headers,
+  });
+  res.end(payload);
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > 1_000_000) {
+        reject(Object.assign(new Error("Body too large"), { status: 413 }));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      const raw = Buffer.concat(chunks).toString("utf8").trim();
+      if (!raw) {
+        resolve({});
+        return;
+      }
+      try {
+        resolve(JSON.parse(raw));
+      } catch {
+        reject(Object.assign(new Error("That wasn't valid JSON."), { status: 400 }));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+export function createApp({
+  manifest,
+  timeoutMs = Number(process.env.TASK_TIMEOUT_MS ?? 6000),
+  now,
+  initial = process.env.INITIAL_STATE === "fixture" ? "fixture" : "clean",
+  quiet = false,
+} = {}) {
+  if (!manifest) throw new Error("createApp needs a studies manifest");
+  const store = createStore({ manifest, now, initial });
+  const clients = new Set();
+  let timer = null;
+  let armedId = null;
+
+  function disarm() {
+    clearTimeout(timer);
+    timer = null;
+    armedId = null;
+  }
+
+  function broadcast(result) {
+    const chunks = [`event: state\ndata: ${JSON.stringify(result.state)}\n\n`];
+    if (result.logEntry) chunks.push(`event: log\ndata: ${JSON.stringify(result.logEntry)}\n\n`);
+    const payload = chunks.join("");
+    for (const client of clients) {
+      try {
+        client.write(payload);
+      } catch {
+        clients.delete(client);
+      }
+    }
+  }
+
+  function arm(task) {
+    disarm();
+    armedId = task.id;
+    timer = setTimeout(() => {
+      if (armedId !== task.id) return;
+      armedId = null;
+      timer = null;
+      const result = store.complete(task.id, "timeout");
+      if (!quiet) console.log(`[timeout] ${result.ok ? "ok" : "no"} ${result.message}`);
+      broadcast(result);
+    }, timeoutMs);
+  }
+
+  function settle(result) {
+    if (result.clearTask || !result.state.robot.currentTask) disarm();
+    if (result.task) arm(result.task);
+    broadcast(result);
+    return result;
+  }
+
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url ?? "/", "http://127.0.0.1");
+    if (req.method === "OPTIONS") {
+      res.writeHead(204, {
+        "access-control-allow-origin": "*",
+        "access-control-allow-methods": "GET, POST, OPTIONS",
+        "access-control-allow-headers": "content-type",
+      });
+      res.end();
+      return;
+    }
+
+    try {
+      if (req.method === "GET" && url.pathname === "/api/state") {
+        send(res, 200, store.getState());
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/health") {
+        send(res, 200, { ok: true });
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/studies/manifest.json") {
+        send(res, 200, manifest);
+        return;
+      }
+
+      if (req.method === "GET" && url.pathname === "/api/events") {
+        res.writeHead(200, {
+          "content-type": "text/event-stream",
+          "cache-control": "no-cache, no-transform",
+          connection: "keep-alive",
+          "access-control-allow-origin": "*",
+          "x-accel-buffering": "no",
+        });
+        res.write(`event: state\ndata: ${JSON.stringify(store.getState())}\n\n`);
+        clients.add(res);
+        const ping = setInterval(() => {
+          try {
+            res.write(": ping\n\n");
+          } catch {
+            clearInterval(ping);
+          }
+        }, 15000);
+        req.on("close", () => {
+          clearInterval(ping);
+          clients.delete(res);
+        });
+        return;
+      }
+
+      if (req.method === "POST" && (url.pathname === "/api/command" || url.pathname === "/api/text" || url.pathname === "/api/robot/complete")) {
+        const body = await readBody(req);
+        let result;
+        if (url.pathname === "/api/text") {
+          const parsed = parseCommand(body.text);
+          const command = parsed
+            ? { type: parsed.type, args: parsed.args, source: "manual" }
+            : { type: "unknown", args: { text: String(body.text ?? "") }, source: "manual" };
+          result = settle(store.dispatch(command));
+        } else if (url.pathname === "/api/robot/complete") {
+          if (!body.taskId) {
+            send(res, 200, { ok: false, message: "Tell me which task finished.", state: store.getState() });
+            return;
+          }
+          result = settle(store.complete(body.taskId, "scene"));
+        } else {
+          if (!body.type || typeof body.type !== "string") {
+            send(res, 200, { ok: false, message: "Tell me what to do.", state: store.getState() });
+            return;
+          }
+          result = settle(store.dispatch({
+            type: body.type,
+            args: body.args ?? {},
+            source: body.source,
+          }));
+        }
+        if (!quiet) {
+          console.log(`[${result.logEntry?.source ?? "state"}] ${body.type ?? body.text ?? "complete"} ${result.ok ? "ok" : "no"} ${result.message}`);
+        }
+        send(res, 200, { ok: result.ok, message: result.message, state: result.state });
+        return;
+      }
+
+      send(res, 404, { ok: false, message: "Not found." });
+    } catch (error) {
+      const status = error.status ?? 500;
+      send(res, status, { ok: false, message: status === 400 ? "That wasn't valid JSON." : "The bridge hit an error." });
+    }
+  });
+
+  server.store = store;
+  server.disarm = disarm;
+  return server;
+}
+
+function isDirectRun() {
+  if (!process.argv[1]) return false;
+  return import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+}
+
+if (isDirectRun()) {
+  const manifest = loadManifest(manifestPath);
+  const port = Number(process.env.PORT ?? 3000);
+  const server = createApp({ manifest });
+  server.listen(port, "0.0.0.0", () => {
+    console.log(`VoiceOR bridge listening on http://localhost:${port}`);
+  });
+}

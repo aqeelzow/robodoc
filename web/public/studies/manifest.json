@@ -1,0 +1,118 @@
+{
+  "patients": [
+    {
+      "id": "p1",
+      "name": "Jordan Rivera",
+      "age": 58,
+      "procedure": "Laparoscopic cholecystectomy"
+    }
+  ],
+  "studies": [
+    {
+      "id": "s1",
+      "patientId": "p1",
+      "modality": "CT",
+      "bodyPart": "abdomen",
+      "description": "CT abdomen with contrast",
+      "date": "2026-11-24",
+      "slices": [
+        "s1/000.png",
+        "s1/001.png",
+        "s1/002.png",
+        "s1/003.png",
+        "s1/004.png",
+        "s1/005.png",
+        "s1/006.png",
+        "s1/007.png",
+        "s1/008.png",
+        "s1/009.png",
+        "s1/010.png",
+        "s1/011.png",
+        "s1/012.png",
+        "s1/013.png",
+        "s1/014.png",
+        "s1/015.png",
+        "s1/016.png",
+        "s1/017.png",
+        "s1/018.png",
+        "s1/019.png",
+        "s1/020.png",
+        "s1/021.png",
+        "s1/022.png",
+        "s1/023.png",
+        "s1/024.png",
+        "s1/025.png",
+        "s1/026.png",
+        "s1/027.png",
+        "s1/028.png",
+        "s1/029.png",
+        "s1/030.png",
+        "s1/031.png",
+        "s1/032.png",
+        "s1/033.png",
+        "s1/034.png",
+        "s1/035.png",
+        "s1/036.png",
+        "s1/037.png",
+        "s1/038.png",
+        "s1/039.png",
+        "s1/040.png",
+        "s1/041.png",
+        "s1/042.png",
+        "s1/043.png",
+        "s1/044.png",
+        "s1/045.png",
+        "s1/046.png",
+        "s1/047.png",
+        "s1/048.png",
+        "s1/049.png",
+        "s1/050.png",
+        "s1/051.png",
+        "s1/052.png",
+        "s1/053.png",
+        "s1/054.png",
+        "s1/055.png",
+        "s1/056.png",
+        "s1/057.png",
+        "s1/058.png",
+        "s1/059.png",
+        "s1/060.png"
+      ],
+      "windows": {
+        "default": [
+          0,
+          255
+        ],
+        "soft_tissue": [
+          40,
+          200
+        ],
+        "bone": [
+          120,
+          255
+        ],
+        "lung": [
+          0,
+          90
+        ]
+      }
+    },
+    {
+      "id": "s2",
+      "patientId": "p1",
+      "modality": "XR",
+      "bodyPart": "chest",
+      "description": "Chest X-ray PA",
+      "date": "2026-11-28",
+      "slices": [
+        "s2/000.png"
+      ],
+      "windows": {
+        "default": [
+          0,
+          255
+        ]
+      }
+    }
+  ]
+}
