@@ -43,6 +43,9 @@
 ### Stretch #1: AR scan overlay (start after Checkpoint 2, owner: Person 3)
 Inspired by surgical AR headsets (Augmedics xvision, Medivis SurgicalAR) that overlay imaging onto the patient. In the 3D OR, show the **currently open CT slice as a semi-transparent, glowing plane floating over the patient's abdomen**, synced with the viewer: "next slice" moves the plane through the body and swaps its texture; zoom/window don't affect it. Toggled by voice ("show the overlay" / "hide the overlay") via a new command `ar.toggle_overlay` with arg `visible` (bool), state field `ar.overlayVisible` (default `false`). Hidden automatically when no CT is open or an X-ray is open. Cut it entirely if not working by 2:45.
 
+### Stretch #2: AR glasses, surgeon's-eye view (owner: Person 3; voice commands: Persons 1 and 2)
+The surgeon wears AR glasses. "Show me the surgeon's view" moves the 3D OR camera into the surgeon's eyes, and floating panels appear: the **current procedure step** with a checklist and caution, the **open CT slice**, a **labeled anatomy diagram** that highlights the structures for the step, and an **arrow to the instrument** the robot is bringing. "Next step" advances the procedure. Steps live in `shared/procedure.json` (7 steps of a lap chole, illustrative only). Everything is driven by state (`ar.view`, `ar.panels`, `procedure.stepIndex`), so it works from the UI even if the voice tools don't ship. Hard cutoff 2:45, same as stretch #1.
+
 ### Later ideas (not in this build, mention in the pitch as roadmap)
 - Drive a real PACS or the open-source OHIF viewer over DICOMweb with the same MCP tools.
 - Side-by-side compare of two studies; surgical safety checklist by voice; annotations.
@@ -188,11 +191,14 @@ If the robot is `busy`, new hand/return commands are **rejected** with "Still ha
 | Command type | Args | Behavior |
 |---|---|---|
 | `ar.toggle_overlay` | `visible` (bool) | Shows/hides the scan overlay in the 3D OR. Fails with "Open a CT first." if no CT is open |
+| `ar.set_view` | `view` (`surgeon`/`room`) | Switches the 3D OR between the room camera and the surgeon's AR-glasses view. Replies "Surgeon's view." / "Room view." |
+| `ar.toggle_panel` | `panel` (`steps`/`scan`/`diagram`), `visible` (bool) | Shows/hides one AR glasses panel. Always allowed (the scan panel shows "No study open" without a CT). Replies e.g. "Showing the anatomy diagram." |
+| `procedure.step` | `delta?` (int), `index?` (int, 0-based) | Moves through `shared/procedure.json` steps, clamped. No args = read the current step. Replies "Step 4 of 7: dissect Calot's triangle. Do not clip until the critical view of safety is confirmed." (title + caution if any) |
 
 **System**
 | Command type | Args | Behavior |
 |---|---|---|
-| `system.reset_all` | none | Restores the full initial state: instruments on tray, arm home, viewer closed, overlay hidden, log cleared. Used between judges. Also a button in the UI |
+| `system.reset_all` | none | Restores the full initial state: instruments on tray, arm home, viewer closed, overlay hidden, `ar.view` back to `room`, AR panels back to defaults, `procedure.stepIndex` 0, log cleared. Used between judges. Also a button in the UI |
 
 *(`system.select_patient` is cut in the 4-hour build: one patient only.)*
 
@@ -223,7 +229,12 @@ If the robot is `busy`, new hand/return commands are **rejected** with "Still ha
     "pan": { "x": 0, "y": 0 },
     "window": "default"
   },
-  "ar": { "overlayVisible": false },
+  "ar": {
+    "overlayVisible": false,
+    "view": "room",
+    "panels": { "steps": true, "scan": true, "diagram": true }
+  },
+  "procedure": { "stepIndex": 0 },
   "log": [
     { "id": "l_1", "ts": 1764343200000, "source": "voice", "type": "robot.hand_instrument", "args": {"instrument":"scalpel"}, "ok": true, "message": "Handing scalpel to surgeon." }
   ]
@@ -234,6 +245,7 @@ If the robot is `busy`, new hand/return commands are **rejected** with "Still ha
 - `instrument.location`: `tray` | `moving` | `surgeon`
 - `pan` is in normalized units: -1 to 1 is the full image width/height, 0 is centered.
 - `log` keeps the last 50 entries.
+- `ar.view`: `room` | `surgeon`. `procedure.stepIndex` indexes `shared/procedure.json` `steps` (the server reads the same file for spoken replies; the client imports it for display).
 - The instrument count panel is derived from `instruments` on the client; no extra state needed.
 
 **Robot task lifecycle:** command arrives → server sets the instrument to `moving`, robot to `busy`, broadcasts → scene sees a new `currentTask.id`, plays the animation (~3s), POSTs `/api/robot/complete` → server sets the final location, takes the next item from the queue, broadcasts. **If no web client confirms within 6s, the server completes the task itself**, so the MCP side never hangs when the browser is closed.
@@ -280,7 +292,8 @@ No real identifiable patient data, ever.
 ## 5. MCP tools (what VoiceOS sees)
 
 One tool per command in 4.2, named with underscores:
-`hand_instrument`, `return_instrument`, `count_instruments`, `stop_robot`, `reset_robot`, `list_studies`, `open_study`, `change_slice`, `zoom_image`, `set_window`, `reset_view`, `close_study`, `reset_all` (13 tools in the 4-hour build), plus `toggle_ar_overlay` only if the AR stretch goal ships.
+`hand_instrument`, `return_instrument`, `count_instruments`, `stop_robot`, `reset_robot`, `list_studies`, `open_study`, `change_slice`, `zoom_image`, `set_window`, `reset_view`, `close_study`, `reset_all` (13 tools in the 4-hour build), plus `toggle_ar_overlay` only if the AR stretch goal ships, and `set_view`, `toggle_ar_panel`, `change_step` for the AR glasses stretch (17 tools max).
+- AR glasses descriptions: `set_view`: *"Switch the operating room view to what the surgeon sees through their AR glasses, or back to the room. Use for 'show me the surgeon's view', 'put on the glasses', 'what does the surgeon see', 'back to the room view'."* `change_step`: *"Move through the surgical procedure steps, or say the current step. Use for 'next step', 'go back a step', 'go to step four', 'what step are we on', 'what's next'."* `toggle_ar_panel`: *"Show or hide a panel in the surgeon's AR glasses: steps (checklist), scan (CT), diagram (anatomy). Use for 'show the anatomy diagram', 'hide the checklist', 'put the scan in my glasses'."*
 
 Rules:
 - **Descriptions matter most.** VoiceOS's agent picks tools from them. Each description says when to use it and gives example phrases, e.g. `open_study`: *"Open a patient's medical image (CT, X-ray, MRI). Use when the surgeon says things like 'pull up the CT', 'show me the chest X-ray from today', 'bring up last week's scan'. If unsure which study, call list_studies first."*

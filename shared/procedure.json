@@ -1,0 +1,57 @@
+{
+  "note": "Illustrative steps for the demo only, not clinical guidance.",
+  "procedure": "Laparoscopic cholecystectomy",
+  "steps": [
+    {
+      "id": "timeout",
+      "title": "Time-out and incision",
+      "detail": "Confirm patient, procedure and site. Umbilical skin incision.",
+      "instrument": "scalpel",
+      "anatomy": []
+    },
+    {
+      "id": "ports",
+      "title": "Ports and insufflation",
+      "detail": "Place ports and insufflate the abdomen to 15 mmHg.",
+      "instrument": "retractor",
+      "anatomy": []
+    },
+    {
+      "id": "expose",
+      "title": "Expose the gallbladder",
+      "detail": "Grasp the fundus and retract it up over the liver.",
+      "instrument": "forceps",
+      "anatomy": ["gallbladder", "liver"]
+    },
+    {
+      "id": "calot",
+      "title": "Dissect Calot's triangle",
+      "detail": "Clear the triangle until only two structures enter the gallbladder.",
+      "caution": "Do not clip until the critical view of safety is confirmed.",
+      "instrument": "scissors",
+      "anatomy": ["cystic_duct", "cystic_artery", "common_bile_duct"]
+    },
+    {
+      "id": "clip",
+      "title": "Clip and divide",
+      "detail": "Clip and divide the cystic duct and cystic artery.",
+      "instrument": "hemostat",
+      "anatomy": ["cystic_duct", "cystic_artery"]
+    },
+    {
+      "id": "liver_bed",
+      "title": "Free from the liver bed",
+      "detail": "Dissect the gallbladder off the liver bed and control bleeding.",
+      "instrument": "suction",
+      "anatomy": ["gallbladder", "liver"]
+    },
+    {
+      "id": "close",
+      "title": "Extract and close",
+      "detail": "Remove the specimen in a bag. Count instruments, then close the ports.",
+      "caution": "All 7 instruments must be on the tray before closing.",
+      "instrument": "needle_driver",
+      "anatomy": []
+    }
+  ]
+}
