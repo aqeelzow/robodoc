@@ -85,11 +85,40 @@ function buildSurgeon(scene) {
   surgeonHead.position.set(0, 1.7, -0.08);
   g.add(surgeonHead);
   g.userData.surgeonHead = surgeonHead;
-  // arms reaching toward the handoff point (-z)
-  for (const s of [-1, 1]) {
-    const arm = mesh(new THREE.CapsuleGeometry(0.045, 0.4, 4, 10), scrubs, s * 0.2, 1.35, -0.16);
-    arm.rotation.x = Math.PI / 2 - 0.35;
-    g.add(arm);
+  // arms: upper arm + forearm bent forward at the elbow, gloved hands.
+  // Surgeon faces -z. Right hand (+x side) is at HANDOFF_POINT, palm up; left
+  // hand rests forward over the drape. Anchors sit at each hand's grip point.
+  const glove = mat(0xcfe0ee, { roughness: 0.5 });
+  const o = SURGEON.position;
+  const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+  const handR = V3(HANDOFF_POINT.x - o.x, HANDOFF_POINT.y - o.y, HANDOFF_POINT.z - o.z);
+  const handL = V3(0.12 - o.x, 1.16 - o.y, 0.32 - o.z);
+  const limb = (r, a, b, m) => {
+    const d = b.clone().sub(a);
+    const c = mesh(new THREE.CapsuleGeometry(r, Math.max(0.001, d.length() - 2 * r), 4, 10), m);
+    c.position.lerpVectors(a, b, 0.5);
+    c.quaternion.setFromUnitVectors(V3(0, 1, 0), d.normalize());
+    return c;
+  };
+  const arms = [
+    { name: "surgeonHandR", shoulder: V3(0.2, 1.42, -0.02), elbow: V3(0.27, 1.18, -0.14), hand: handR },
+    { name: "surgeonHandL", shoulder: V3(-0.2, 1.42, -0.02), elbow: V3(-0.27, 1.2, -0.2), hand: handL },
+  ];
+  for (const a of arms) {
+    g.add(limb(0.045, a.shoulder, a.elbow, scrubs));
+    g.add(mesh(new THREE.SphereGeometry(0.045, 12, 10), scrubs, a.elbow.x, a.elbow.y, a.elbow.z));
+    const dir = a.hand.clone().sub(a.elbow).normalize();
+    g.add(limb(0.036, a.elbow, a.hand.clone().addScaledVector(dir, -0.05), scrubs)); // ends at the wrist
+    const hand = mesh(new THREE.SphereGeometry(1, 14, 10), glove);
+    hand.scale.set(0.045, 0.02, 0.058);
+    hand.position.copy(a.hand).y -= 0.018;
+    g.add(hand);
+    g.add(mesh(new THREE.BoxGeometry(0.06, 0.014, 0.03), glove, a.hand.x, a.hand.y - 0.016, a.hand.z - 0.05)); // fingers
+    const anchor = new THREE.Object3D();
+    anchor.name = a.name;
+    anchor.position.copy(a.hand);
+    anchor.rotation.x = -0.45; // held tool points forward (-z) and a little down
+    g.add(anchor);
   }
   g.position.set(SURGEON.position.x, SURGEON.position.y, SURGEON.position.z);
   scene.add(g);
@@ -106,7 +135,7 @@ function buildHandoffMarker(scene) {
     transparent: true,
     opacity: 0.9,
   });
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.008, 12, 40), ringMat);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.065, 0.006, 12, 40), ringMat);
   ring.rotation.x = Math.PI / 2;
   const discMat = new THREE.MeshBasicMaterial({
     color: COLORS.handoff,
@@ -115,7 +144,7 @@ function buildHandoffMarker(scene) {
     side: THREE.DoubleSide,
     depthWrite: false,
   });
-  const disc = new THREE.Mesh(new THREE.CircleGeometry(0.09, 32), discMat);
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(0.065, 32), discMat);
   disc.rotation.x = -Math.PI / 2;
   marker.add(ring, disc);
   const glow = new THREE.PointLight(COLORS.handoff, 0.3, 1.2);

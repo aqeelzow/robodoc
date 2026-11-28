@@ -107,6 +107,87 @@ function slabGeometry(outer, hole, depth, bevel) {
   return g;
 }
 
+// ---------- drape surface ----------
+const sstep = (a, b, x) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+const T_PTS = [[-0.4, 0.92], [-0.36, 1.0], [-0.3, 1.065], [-0.22, DRAPE_TOP], [0.45, DRAPE_TOP], [0.58, 1.03], [0.7, 1.0], [0.88, 0.93]];
+function topAt(x) {
+  if (x <= T_PTS[0][0]) return T_PTS[0][1];
+  for (let i = 1; i < T_PTS.length; i++) {
+    if (x <= T_PTS[i][0]) {
+      const [x0, y0] = T_PTS[i - 1];
+      const [x1, y1] = T_PTS[i];
+      return y0 + (y1 - y0) * sstep(x0, x1, x);
+    }
+  }
+  return T_PTS[T_PTS.length - 1][1];
+}
+const chestWeight = (x) => 1 - sstep(-0.34, -0.2, x);
+// drape surface height at world (x, z); `fold` adds the cloth ripples
+export function drapeHeight(x, z, fold = false) {
+  const az = Math.abs(z);
+  const chestMix = chestWeight(x);
+  const legMix = sstep(0.45, 0.6, x);
+  const T = TY + (topAt(x) - TY) * (1 - 0.18 * legMix * Math.exp(-((z / 0.045) ** 2)));
+  const hw = 0.22 - 0.06 * chestMix - 0.09 * legMix;
+  const zEnd = 0.35 - 0.09 * chestMix;
+  const edgeY = TY + 0.025 * (1 - chestMix);
+  const hangY = TY - 0.1;
+  if (az <= hw) return T;
+  if (az <= zEnd) {
+    const u = (az - hw) / (zEnd - hw);
+    const c = 0.5 * (1 + Math.cos(Math.PI * u));
+    const r = fold ? 0.005 * Math.sin(x * 40) * Math.sin(Math.PI * u) : 0;
+    return edgeY + (T - edgeY) * c + r;
+  }
+  const k = sstep(0, 1, (az - zEnd) / 0.04);
+  const r = fold ? 0.008 * Math.sin(x * 40) * k : 0;
+  return edgeY - (edgeY - hangY) * k + r;
+}
+function buildDrapeGeometry() {
+  const X0 = -0.4, X1 = 0.88, ZM = 0.41;
+  const wx0 = F.x - WIN.w / 2, wx1 = F.x + WIN.w / 2;
+  const wz0 = F.z - WIN.d / 2, wz1 = F.z + WIN.d / 2;
+  const line = (a, b, step) => {
+    const out = [];
+    for (let v = a; v <= b + 1e-9; v += step) out.push(Math.round(v * 1e4) / 1e4);
+    return out;
+  };
+  const uniq = (arr) => [...new Set(arr.map((v) => Math.round(v * 1e4) / 1e4))].sort((p, q) => p - q);
+  const xs = uniq([...line(X0, X1, 0.02), wx0, wx1]);
+  const zs = uniq([...line(-ZM, ZM, 0.01), wz0, wz1]);
+  const nx = xs.length, nz = zs.length;
+  const pos = new Float32Array(nx * nz * 3);
+  const col = new Float32Array(nx * nz * 3);
+  const light = new THREE.Color(0x2f6db0), dark = new THREE.Color(0x214a80), c = new THREE.Color();
+  for (let i = 0; i < nx; i++) {
+    for (let j = 0; j < nz; j++) {
+      const k = i * nz + j;
+      const y = drapeHeight(xs[i], zs[j], true);
+      pos[k * 3] = xs[i]; pos[k * 3 + 1] = y; pos[k * 3 + 2] = zs[j];
+      c.copy(dark).lerp(light, sstep(TY - 0.02, TY + 0.2, y));
+      col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
+    }
+  }
+  const idx = [];
+  for (let i = 0; i < nx - 1; i++) {
+    for (let j = 0; j < nz - 1; j++) {
+      const cx = (xs[i] + xs[i + 1]) / 2, cz = (zs[j] + zs[j + 1]) / 2;
+      if (cx > wx0 && cx < wx1 && cz > wz0 && cz < wz1) continue; // surgical window
+      const a = i * nz + j, b = (i + 1) * nz + j, d = i * nz + j + 1, e = (i + 1) * nz + j + 1;
+      idx.push(a, d, b, b, d, e);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
 export function createPatient(scene) {
   const root = new THREE.Group();
   root.name = "patient";
@@ -117,7 +198,8 @@ export function createPatient(scene) {
   const skinBody = std(SKIN, { roughness: 0.6 });
   const iodine = std(IODINE, { roughness: 0.5 });
   const wound = moist(0xc2584f);
-  const drape = std(0x3f8f8a, { roughness: 0.95, side: THREE.DoubleSide });
+  const drape = std(0x3a78bd, { roughness: 0.95, side: THREE.DoubleSide }); // screen cloth
+  const drapeBody = std(0xffffff, { roughness: 0.95, side: THREE.DoubleSide, vertexColors: true });
   const metalBody = std(0xc7cfd4, { metalness: 0.4, roughness: 0.3 });
   const tubeMat = std(0xdcf0f2, { roughness: 0.25, transparent: true, opacity: 0.85 });
   const capMat = std(0x5bb7c0, { roughness: 0.85, side: THREE.DoubleSide });
@@ -192,35 +274,21 @@ export function createPatient(scene) {
   root.add(limb(skinBody, 0.058, [-0.53, 0.97, -0.17], [-0.53, 0.97, 0.17]));
 
   // ---------- drapes ----------
-  // chest drape (breathes)
-  {
-    const m = rbox(0.28, 0.2, 0.42, 0.045, drape, -0.36, 0.1, 0);
-    chest.add(m);
-  }
-  // abdomen slab with the surgical window cut out; spans the table
-  const dBevel = 0.008;
-  const slabDepth = DRAPE_TOP - TY - 2 * dBevel;
-  const slab = new THREE.Mesh(
-    slabGeometry(
-      { x0: -0.22, x1: 0.34, z0: -0.3, z1: 0.3, r: 0.05 },
-      { x0: F.x - WIN.w / 2, x1: F.x + WIN.w / 2, z0: F.z - WIN.d / 2, z1: F.z + WIN.d / 2, r: 0.03 },
-      slabDepth, dBevel
-    ),
-    drape
-  );
-  slab.position.y = TY + dBevel;
-  abd.add(shade(slab));
-  // legs under the drape
-  const legSheet = rbox(0.56, 0.1, 0.6, 0.03, drape, 0.6, TY + 0.05, 0);
-  abd.add(legSheet);
-  for (const s of [-1, 1]) {
-    abd.add(limb(drape, 0.085, [0.3, 0.99, s * 0.1], [0.77, 0.99, s * 0.1], 14));
-  }
+  // body-following drape: a heightfield sheet (low rounded contour over chest,
+  // abdomen and legs, sagging at the sides and hanging over the table edge)
+  // with the surgical window left open. Vertices near the chest breathe.
+  const drapeGeo = buildDrapeGeometry();
+  const drapePos = drapeGeo.getAttribute("position");
+  const drapeBaseY = Float32Array.from(drapePos.array.filter((_, i) => i % 3 === 1));
+  const drapeChestW = new Float32Array(drapePos.count);
+  for (let i = 0; i < drapePos.count; i++) drapeChestW[i] = chestWeight(drapePos.getX(i));
+  const drapeMesh = shade(new THREE.Mesh(drapeGeo, drapeBody));
+  abd.add(drapeMesh);
 
   // iodine skin ring (window skin) with the incision opening in the middle
   const ring = new THREE.Mesh(
     slabGeometry(
-      { x0: F.x - WIN.w / 2 - 0.006, x1: F.x + WIN.w / 2 + 0.006, z0: F.z - WIN.d / 2 - 0.006, z1: F.z + WIN.d / 2 + 0.006, r: 0.03 },
+      { x0: F.x - WIN.w / 2 - 0.006, x1: F.x + WIN.w / 2 + 0.006, z0: F.z - WIN.d / 2 - 0.006, z1: F.z + WIN.d / 2 + 0.006, r: 0.004 },
       { x0: F.x - OPEN.w / 2, x1: F.x + OPEN.w / 2, z0: F.z - OPEN.d / 2, z1: F.z + OPEN.d / 2, r: 0.04 },
       0.02, 0
     ),
@@ -588,6 +656,11 @@ export function createPatient(scene) {
       bphase += (dt * rpm) / 60;
       const b = 0.5 - 0.5 * Math.cos(bphase * Math.PI * 2);
       chest.scale.y = 1 + 0.045 * b;
+      for (let i = 0; i < drapePos.count; i++) {
+        const y0 = drapeBaseY[i];
+        drapePos.setY(i, y0 + (y0 - TY) * 0.045 * b * drapeChestW[i]);
+      }
+      drapePos.needsUpdate = true;
       abd.position.y = 0.004 * b;
 
       // bleeding / pool

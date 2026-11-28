@@ -335,7 +335,7 @@ function buildAnesthesiaCart(scene, x, z, yaw) {
 // white chassis, column and base on casters.
 export function buildTableFurniture(parent) {
   const white = mat(PALETTE.white, { roughness: 0.4 });
-  const pad = mat(PALETTE.mint, { roughness: 0.65 });
+  const pad = mat(0x5db7b0, { roughness: 0.65 }); // deeper than PALETTE.mint so blue drapes and skin stand out
   const L = TABLE.length, W = TABLE.width, cx = TABLE.center.x, cz = TABLE.center.z;
   const padT = 0.08;
   const lens = [0.64, 0.7, 0.64];

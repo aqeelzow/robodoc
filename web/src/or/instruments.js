@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 import { trolley } from "./room.js";
+import { drapeHeight } from "./patient.js";
 import {
   INSTRUMENT_NAMES,
   LABELS,
@@ -201,18 +202,68 @@ export function createInstruments(scene) {
     return new THREE.Vector3(slotX(i), TRAY.center.y + GRIP_H, TRAY.center.z);
   }
 
+  // instruments with the surgeon, oldest first: the last one is in the right
+  // hand, the one before in the left, any others rest on the drape
+  const withSurgeon = [];
+  const handQ = new THREE.Quaternion();
+  const REST_X = [0.26, 0.34, 0.42, 0.5];
+  const REST_Z = 0.25;
+  const _p = new THREE.Vector3();
+
+  function setWorld(obj, pos, quat) {
+    scene.attach(obj); // detach from any parent (e.g. the gripper), keep it in the scene
+    obj.scale.set(1, 1, 1);
+    obj.position.copy(pos);
+    obj.quaternion.copy(quat);
+  }
+  // The surgeon is static, so the hand anchor's world transform is used directly
+  // (instruments stay scene children, which keeps index.js's glide working).
+  function layoutSurgeon() {
+    const handR = scene.getObjectByName("surgeonHandR");
+    const handL = scene.getObjectByName("surgeonHandL");
+    const n = withSurgeon.length;
+    withSurgeon.forEach((nm, i) => {
+      const obj = meshes[nm];
+      const fromEnd = n - 1 - i; // 0 = newest
+      const hand = fromEnd === 0 ? handR : fromEnd === 1 ? handL : null;
+      if (hand) {
+        hand.updateWorldMatrix(true, false);
+        hand.getWorldPosition(_p);
+        hand.getWorldQuaternion(handQ);
+        setWorld(obj, _p, handQ);
+      } else if (handR || handL) {
+        const x = REST_X[Math.min(fromEnd - 2, REST_X.length - 1)];
+        _p.set(x, drapeHeight(x, REST_Z) + GRIP_H + 0.004, REST_Z);
+        handQ.setFromEuler(new THREE.Euler(0, 0.35 * (fromEnd - 2), 0)); // laid flat, tip toward the field
+        setWorld(obj, _p, handQ);
+      } else {
+        const spread = (INSTRUMENT_NAMES.indexOf(nm) - (TRAY.slotCount - 1) / 2) * 0.05;
+        _p.set(HANDOFF_POINT.x + spread, HANDOFF_POINT.y, HANDOFF_POINT.z);
+        setWorld(obj, _p, handQ.identity());
+      }
+    });
+  }
+
   function place(name, location, slot) {
     const obj = meshes[name];
     if (!obj || location === "moving") return;
-    scene.attach(obj); // detaches from any parent (e.g. the gripper)
+    const wasWith = withSurgeon.indexOf(name);
+    if (location === "surgeon") {
+      if (wasWith >= 0 && obj.parent === scene) return; // already with the surgeon: idempotent
+      if (wasWith >= 0) withSurgeon.splice(wasWith, 1); // was re-grabbed by the gripper: newest again
+      withSurgeon.push(name);
+      layoutSurgeon();
+      return;
+    }
+    // tray: leave the surgeon list and reflow the rest
+    scene.attach(obj);
     obj.scale.set(1, 1, 1);
     obj.rotation.set(0, 0, 0);
     const idx = Number.isInteger(slot) ? slot : Math.max(0, INSTRUMENT_NAMES.indexOf(name));
-    if (location === "tray") {
-      obj.position.copy(slotPosition(idx));
-    } else if (location === "surgeon") {
-      const spread = (idx - (TRAY.slotCount - 1) / 2) * 0.05;
-      obj.position.set(HANDOFF_POINT.x + spread, HANDOFF_POINT.y, HANDOFF_POINT.z);
+    obj.position.copy(slotPosition(idx));
+    if (wasWith >= 0) {
+      withSurgeon.splice(wasWith, 1);
+      layoutSurgeon();
     }
   }
 
