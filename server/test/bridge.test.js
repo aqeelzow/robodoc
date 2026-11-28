@@ -41,7 +41,7 @@ test("manifest has the Tuesday CT stack and today's chest X-ray", () => {
   const xr = manifest.studies.find((study) => study.id === "s2");
   assert.equal(ct.modality, "CT");
   assert.equal(ct.date, "2026-11-24");
-  assert.equal(ct.slices.length, 60);
+  assert.equal(ct.slices.length, 36);
   assert.equal(ct.windows.soft_tissue[0], 60);
   assert.equal(xr.modality, "XR");
   assert.equal(xr.date, "2026-11-28");

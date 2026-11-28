@@ -110,6 +110,7 @@ function renderCount(instruments) {
 function sourceIcon(source) {
   if (source === "voice") return "🎙";
   if (source === "estop") return "🛑";
+  if (source === "scene") return "🤖";
   return "⌨";
 }
 
@@ -122,6 +123,7 @@ function describe(entry) {
     "robot.stop": "stop",
     "robot.reset": "reset robot",
     "system.reset_all": "reset all",
+    "robot.complete": "handoff done",
   }[entry.type];
   return label || entry.type.replace(/^[a-z]+\./, "").replaceAll("_", " ");
 }

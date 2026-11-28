@@ -16,7 +16,7 @@ The bridge listens on port 3000. Vite listens on port 5173 and proxies `/api` to
 
 `shared/fixtures/state.json` is a mid-case snapshot (CT on slice 30, scalpel with the surgeon) for UI work before a command has been sent. The live server starts at the beginning of the case. Set `INITIAL_STATE=fixture` to boot from the snapshot instead.
 
-Spoken slice numbers are 1-based. `viewer.sliceIndex` is 0-based. The CT on `main` is 60 slices, so the middle is index 29, spoken as slice 30. The count panel should read locations off `instruments`. A busy arm rejects the next hand or return.
+Spoken slice numbers are 1-based. `viewer.sliceIndex` is 0-based. The abdomen CT is 36 real slices, so the middle is index 17, spoken as slice 18. The count panel should read locations off `instruments`. A busy arm rejects the next hand or return.
 
 ## Instant stop
 

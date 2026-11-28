@@ -36,7 +36,12 @@ function baseState() {
       pan: { x: 0, y: 0 },
       window: "default",
     },
-    ar: { overlayVisible: false },
+    ar: {
+      overlayVisible: false,
+      view: "room",
+      panels: { steps: true, scan: true, diagram: true },
+    },
+    procedure: { stepIndex: 0 },
     log: [
       {
         id: "l_1",
