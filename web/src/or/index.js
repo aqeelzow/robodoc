@@ -4,6 +4,8 @@ import { createInstruments } from "./instruments.js";
 import { createArm } from "./arm.js";
 import { createOverlay } from "./overlay.js";
 import { createMonitor } from "./monitor.js";
+import { createARView } from "./arview.js";
+import procedure from "../../../shared/procedure.json";
 import { INSTRUMENT_NAMES } from "./constants.js";
 
 // A task whose startedAt is older than this on the first state we ever see was
@@ -72,6 +74,19 @@ export function createOR(containerEl, manifest) {
       overlay?.tick(dt);
     } catch (e) {
       console.warn("[or] overlay tick failed", e);
+    }
+  });
+  let arView = null;
+  try {
+    arView = createARView(stage, instruments, manifest, procedure);
+  } catch (e) {
+    console.warn("[or] ar view init failed", e);
+  }
+  stage.onFrame((dt) => {
+    try {
+      arView?.tick(dt);
+    } catch (e) {
+      console.warn("[or] ar view tick failed", e);
     }
   });
 
@@ -266,6 +281,11 @@ export function createOR(containerEl, manifest) {
       overlay?.update(state); // independent of the robot: runs for every state, stopped/busy included
     } catch (e) {
       console.warn("[or] overlay update failed", e);
+    }
+    try {
+      arView?.update(state);
+    } catch (e) {
+      console.warn("[or] ar view update failed", e);
     }
     try {
       if (!state || !state.robot) return;
