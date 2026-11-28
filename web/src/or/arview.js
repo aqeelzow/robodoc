@@ -240,47 +240,6 @@ export function createARView(stage, instruments, manifest, procedure) {
   let interaction = null; // interact.js instance (hover/click/gaze), set by index.js
   const dom = stage.renderer?.domElement || null;
   let drag = null; // { id, x, y, sx, sy, moved, dragging }
-  let hintShown = false;
-  const hintEl = document.createElement("div");
-  Object.assign(hintEl.style, {
-    position: "absolute",
-    left: "50%",
-    top: "64px",
-    transform: "translateX(-50%)",
-    zIndex: "15",
-    pointerEvents: "none",
-    padding: "6px 14px",
-    borderRadius: "999px",
-    background: "rgba(4,30,40,0.82)",
-    border: "1px solid rgba(94,230,255,0.5)",
-    color: WHITE,
-    font: `600 12.5px ${FONT}`,
-    letterSpacing: "0.3px",
-    opacity: "0",
-    transition: "opacity 0.4s",
-    whiteSpace: "nowrap",
-  });
-  hintEl.textContent = "Drag to look around · scroll to zoom · click things to act";
-  let hintT = 0;
-  try {
-    dom?.parentElement?.appendChild(hintEl);
-  } catch {
-    /* ignore */
-  }
-  function hideHint() {
-    if (hintT > 0) hintT = Math.min(hintT, 0.01);
-  }
-  function tickHint(dt) {
-    if (!hintShown && phase === "surgeon" && phaseT > 0.3) {
-      hintShown = true;
-      hintT = 7;
-    }
-    if (hintT > 0) hintT -= dt;
-    const on = hintT > 0 && phase === "surgeon";
-    const want = on ? "1" : "0";
-    if (hintEl.style.opacity !== want) hintEl.style.opacity = want;
-  }
-
   function onPointerDown(e) {
     if (!lookActive()) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
@@ -302,7 +261,6 @@ export function createARView(stage, instruments, manifest, procedure) {
       if (!drag.dragging && drag.moved >= CLICK_PX) {
         drag.dragging = true;
         interaction?.setPointer(null);
-        hideHint();
       }
       if (drag.dragging) {
         // grab-the-world: the scene follows the cursor (~1:1 at the current fov)
@@ -959,7 +917,6 @@ export function createARView(stage, instruments, manifest, procedure) {
       elapsed += dt;
       tickCamera(dt);
       tickPointer();
-      tickHint(dt);
       tickHud(dt);
       tickMarkers(dt);
     } catch (e) {
