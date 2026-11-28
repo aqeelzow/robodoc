@@ -247,10 +247,12 @@ export function createViewer(containerEl, manifest) {
   panel.addEventListener("wheel", async event => {
     if (!images || images.length < 2 || !event.deltaY) return;
     event.preventDefault();
-    if (requestPending) return;
+    const delta = Math.sign(event.deltaY);
+    const nextIndex = state.viewer.sliceIndex + delta;
+    if (requestPending || nextIndex < 0 || nextIndex >= images.length) return;
     requestPending = true;
     try {
-      await command("imaging.slice", { delta: Math.sign(event.deltaY) });
+      await command("imaging.slice", { delta });
     } finally {
       requestPending = false;
     }
@@ -271,12 +273,14 @@ export function createViewer(containerEl, manifest) {
 
     if (studyChanged) {
       regions.replaceChildren();
-      for (const region of study?.regions ?? []) {
-        if (!region.label || !Number.isInteger(region.index) ||
-            region.index < 0 || region.index >= study.slices.length) continue;
-        const control = button(region.label, "imaging.slice", { index: region.index });
-        control.dataset.index = region.index;
-        regions.append(control);
+      if (study?.regionGroup) {
+        for (const region of manifest.studies) {
+          if (region.regionGroup !== study.regionGroup || region.patientId !== study.patientId) continue;
+          const control = button(region.bodyPart, "imaging.open_study", { studyId: region.id });
+          control.setAttribute("aria-pressed", String(region.id === study.id));
+          control.disabled = region.id === study.id;
+          regions.append(control);
+        }
       }
       regions.hidden = !regions.childElementCount;
       root.classList.toggle("p4-has-regions", !regions.hidden);
@@ -292,16 +296,6 @@ export function createViewer(containerEl, manifest) {
     }
 
     const { zoom, pan, sliceIndex, window: preset } = state.viewer;
-    let activeRegion;
-    for (const control of regions.children) {
-      const index = Number(control.dataset.index);
-      if (index <= sliceIndex && (!activeRegion || index > Number(activeRegion.dataset.index))) {
-        activeRegion = control;
-      }
-    }
-    for (const control of regions.children) {
-      control.setAttribute("aria-pressed", String(control === activeRegion));
-    }
     const target = { zoom, x: pan.x, y: pan.y };
     if (studyChanged) {
       displayed = target;

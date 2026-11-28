@@ -1,0 +1,257 @@
+[
+  {
+    "id": "whole-body-demo-0",
+    "patientId": "demo",
+    "description": "L leg CT \u00b7 AI illustration",
+    "bodyPart": "L leg",
+    "modality": "CT",
+    "date": "2026-11-28",
+    "slices": [
+      "body-regions/series-0/00.jpg",
+      "body-regions/series-0/01.jpg",
+      "body-regions/series-0/02.jpg",
+      "body-regions/series-0/03.jpg",
+      "body-regions/series-0/04.jpg",
+      "body-regions/series-0/05.jpg",
+      "body-regions/series-0/06.jpg",
+      "body-regions/series-0/07.jpg",
+      "body-regions/series-0/08.jpg",
+      "body-regions/series-0/09.jpg",
+      "body-regions/series-0/10.jpg",
+      "body-regions/series-0/11.jpg",
+      "body-regions/series-0/12.jpg",
+      "body-regions/series-0/13.jpg",
+      "body-regions/series-0/14.jpg",
+      "body-regions/series-0/15.jpg",
+      "body-regions/series-0/16.jpg",
+      "body-regions/series-0/17.jpg",
+      "body-regions/series-0/18.jpg",
+      "body-regions/series-0/19.jpg",
+      "body-regions/series-0/20.jpg",
+      "body-regions/series-0/21.jpg",
+      "body-regions/series-0/22.jpg",
+      "body-regions/series-0/23.jpg",
+      "body-regions/series-0/24.jpg",
+      "body-regions/series-0/25.jpg",
+      "body-regions/series-0/26.jpg",
+      "body-regions/series-0/27.jpg",
+      "body-regions/series-0/28.jpg",
+      "body-regions/series-0/29.jpg"
+    ],
+    "windows": {
+      "default": [
+        0,
+        255
+      ],
+      "soft_tissue": [
+        40,
+        200
+      ]
+    },
+    "regionGroup": "whole-body-demo"
+  },
+  {
+    "id": "whole-body-demo-1",
+    "patientId": "demo",
+    "description": "R leg CT \u00b7 AI illustration",
+    "bodyPart": "R leg",
+    "modality": "CT",
+    "date": "2026-11-28",
+    "slices": [
+      "body-regions/series-1/00.jpg",
+      "body-regions/series-1/01.jpg",
+      "body-regions/series-1/02.jpg",
+      "body-regions/series-1/03.jpg",
+      "body-regions/series-1/04.jpg",
+      "body-regions/series-1/05.jpg",
+      "body-regions/series-1/06.jpg",
+      "body-regions/series-1/07.jpg",
+      "body-regions/series-1/08.jpg",
+      "body-regions/series-1/09.jpg",
+      "body-regions/series-1/10.jpg",
+      "body-regions/series-1/11.jpg",
+      "body-regions/series-1/12.jpg",
+      "body-regions/series-1/13.jpg",
+      "body-regions/series-1/14.jpg",
+      "body-regions/series-1/15.jpg",
+      "body-regions/series-1/16.jpg",
+      "body-regions/series-1/17.jpg",
+      "body-regions/series-1/18.jpg",
+      "body-regions/series-1/19.jpg",
+      "body-regions/series-1/20.jpg",
+      "body-regions/series-1/21.jpg",
+      "body-regions/series-1/22.jpg",
+      "body-regions/series-1/23.jpg",
+      "body-regions/series-1/24.jpg",
+      "body-regions/series-1/25.jpg",
+      "body-regions/series-1/26.jpg",
+      "body-regions/series-1/27.jpg",
+      "body-regions/series-1/28.jpg",
+      "body-regions/series-1/29.jpg"
+    ],
+    "windows": {
+      "default": [
+        0,
+        255
+      ],
+      "soft_tissue": [
+        40,
+        200
+      ]
+    },
+    "regionGroup": "whole-body-demo"
+  },
+  {
+    "id": "whole-body-demo-2",
+    "patientId": "demo",
+    "description": "L arm CT \u00b7 AI illustration",
+    "bodyPart": "L arm",
+    "modality": "CT",
+    "date": "2026-11-28",
+    "slices": [
+      "body-regions/series-2/00.jpg",
+      "body-regions/series-2/01.jpg",
+      "body-regions/series-2/02.jpg",
+      "body-regions/series-2/03.jpg",
+      "body-regions/series-2/04.jpg",
+      "body-regions/series-2/05.jpg",
+      "body-regions/series-2/06.jpg",
+      "body-regions/series-2/07.jpg",
+      "body-regions/series-2/08.jpg",
+      "body-regions/series-2/09.jpg",
+      "body-regions/series-2/10.jpg",
+      "body-regions/series-2/11.jpg",
+      "body-regions/series-2/12.jpg",
+      "body-regions/series-2/13.jpg",
+      "body-regions/series-2/14.jpg",
+      "body-regions/series-2/15.jpg",
+      "body-regions/series-2/16.jpg",
+      "body-regions/series-2/17.jpg",
+      "body-regions/series-2/18.jpg",
+      "body-regions/series-2/19.jpg",
+      "body-regions/series-2/20.jpg",
+      "body-regions/series-2/21.jpg",
+      "body-regions/series-2/22.jpg",
+      "body-regions/series-2/23.jpg",
+      "body-regions/series-2/24.jpg",
+      "body-regions/series-2/25.jpg",
+      "body-regions/series-2/26.jpg",
+      "body-regions/series-2/27.jpg",
+      "body-regions/series-2/28.jpg",
+      "body-regions/series-2/29.jpg"
+    ],
+    "windows": {
+      "default": [
+        0,
+        255
+      ],
+      "soft_tissue": [
+        40,
+        200
+      ]
+    },
+    "regionGroup": "whole-body-demo"
+  },
+  {
+    "id": "whole-body-demo-3",
+    "patientId": "demo",
+    "description": "R arm CT \u00b7 AI illustration",
+    "bodyPart": "R arm",
+    "modality": "CT",
+    "date": "2026-11-28",
+    "slices": [
+      "body-regions/series-3/00.jpg",
+      "body-regions/series-3/01.jpg",
+      "body-regions/series-3/02.jpg",
+      "body-regions/series-3/03.jpg",
+      "body-regions/series-3/04.jpg",
+      "body-regions/series-3/05.jpg",
+      "body-regions/series-3/06.jpg",
+      "body-regions/series-3/07.jpg",
+      "body-regions/series-3/08.jpg",
+      "body-regions/series-3/09.jpg",
+      "body-regions/series-3/10.jpg",
+      "body-regions/series-3/11.jpg",
+      "body-regions/series-3/12.jpg",
+      "body-regions/series-3/13.jpg",
+      "body-regions/series-3/14.jpg",
+      "body-regions/series-3/15.jpg",
+      "body-regions/series-3/16.jpg",
+      "body-regions/series-3/17.jpg",
+      "body-regions/series-3/18.jpg",
+      "body-regions/series-3/19.jpg",
+      "body-regions/series-3/20.jpg",
+      "body-regions/series-3/21.jpg",
+      "body-regions/series-3/22.jpg",
+      "body-regions/series-3/23.jpg",
+      "body-regions/series-3/24.jpg",
+      "body-regions/series-3/25.jpg",
+      "body-regions/series-3/26.jpg",
+      "body-regions/series-3/27.jpg",
+      "body-regions/series-3/28.jpg",
+      "body-regions/series-3/29.jpg"
+    ],
+    "windows": {
+      "default": [
+        0,
+        255
+      ],
+      "soft_tissue": [
+        40,
+        200
+      ]
+    },
+    "regionGroup": "whole-body-demo"
+  },
+  {
+    "id": "whole-body-demo-4",
+    "patientId": "demo",
+    "description": "Abdomen CT \u00b7 AI illustration",
+    "bodyPart": "Abdomen",
+    "modality": "CT",
+    "date": "2026-11-28",
+    "slices": [
+      "body-regions/series-4/00.jpg",
+      "body-regions/series-4/01.jpg",
+      "body-regions/series-4/02.jpg",
+      "body-regions/series-4/03.jpg",
+      "body-regions/series-4/04.jpg",
+      "body-regions/series-4/05.jpg",
+      "body-regions/series-4/06.jpg",
+      "body-regions/series-4/07.jpg",
+      "body-regions/series-4/08.jpg",
+      "body-regions/series-4/09.jpg",
+      "body-regions/series-4/10.jpg",
+      "body-regions/series-4/11.jpg",
+      "body-regions/series-4/12.jpg",
+      "body-regions/series-4/13.jpg",
+      "body-regions/series-4/14.jpg",
+      "body-regions/series-4/15.jpg",
+      "body-regions/series-4/16.jpg",
+      "body-regions/series-4/17.jpg",
+      "body-regions/series-4/18.jpg",
+      "body-regions/series-4/19.jpg",
+      "body-regions/series-4/20.jpg",
+      "body-regions/series-4/21.jpg",
+      "body-regions/series-4/22.jpg",
+      "body-regions/series-4/23.jpg",
+      "body-regions/series-4/24.jpg",
+      "body-regions/series-4/25.jpg",
+      "body-regions/series-4/26.jpg",
+      "body-regions/series-4/27.jpg",
+      "body-regions/series-4/28.jpg",
+      "body-regions/series-4/29.jpg"
+    ],
+    "windows": {
+      "default": [
+        0,
+        255
+      ],
+      "soft_tissue": [
+        40,
+        200
+      ]
+    },
+    "regionGroup": "whole-body-demo"
+  }
+]
