@@ -56,7 +56,7 @@ function buildTable(scene) {
   const drapeX0 = PATIENT.headX + 0.4;
   const drapeLen = PATIENT.feetX + 0.05 - drapeX0;
   const drapeH = PATIENT.topY - TABLE.topY;
-  const drapeMat = mat(0xe3f3ef, { roughness: 0.9 });
+  const drapeMat = mat(0x3f8f8a, { roughness: 0.95 }); // surgical blue-green; pale mint blew out under the spotlight in surgeon view
   g.add(mesh(new THREE.BoxGeometry(drapeLen, drapeH, 0.5), drapeMat,
     drapeX0 + drapeLen / 2, TABLE.topY + drapeH / 2, TABLE.center.z));
   scene.add(g);
