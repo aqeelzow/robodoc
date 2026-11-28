@@ -3,7 +3,6 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
 import {
   TABLE,
-  PATIENT,
   SURGEON,
   HANDOFF_POINT,
   CAMERA as BASE_CAMERA,
@@ -11,6 +10,7 @@ import {
   COLORS,
 } from "./constants.js";
 import { buildRoom, buildTableFurniture } from "./room.js";
+import { createPatient } from "./patient.js";
 
 // Locally tuned framing (constants.js CAMERA is left untouched). Projected with
 // a three.js camera at the real panel aspect (~1056x800): tray, robot base and
@@ -39,26 +39,6 @@ function buildTable(scene) {
   const g = new THREE.Group();
   buildTableFurniture(g);
 
-  // patient: skin body (head toward -x) under a drape
-  const skin = mat(COLORS.patientSkin, { roughness: 0.6 });
-  const bodyLen = PATIENT.feetX - PATIENT.headX;
-  const cx = (PATIENT.headX + PATIENT.feetX) / 2;
-  const bodyR = 0.12;
-  const body = mesh(new THREE.CapsuleGeometry(bodyR, bodyLen - 2 * bodyR, 6, 16), skin,
-    cx, TABLE.topY + bodyR, TABLE.center.z);
-  body.rotation.z = Math.PI / 2;
-  body.scale.set(1, 1, 1.5); // after rotation, local z stays world z: wider across the table
-  g.add(body);
-  g.add(mesh(new THREE.SphereGeometry(0.11, 20, 16), skin,
-    PATIENT.headX - 0.05, TABLE.topY + 0.12, TABLE.center.z));
-
-  // drape: from shoulders to feet, top at PATIENT.topY
-  const drapeX0 = PATIENT.headX + 0.4;
-  const drapeLen = PATIENT.feetX + 0.05 - drapeX0;
-  const drapeH = PATIENT.topY - TABLE.topY;
-  const drapeMat = mat(0x3f8f8a, { roughness: 0.95 }); // surgical blue-green; pale mint blew out under the spotlight in surgeon view
-  g.add(mesh(new THREE.BoxGeometry(drapeLen, drapeH, 0.5), drapeMat,
-    drapeX0 + drapeLen / 2, TABLE.topY + drapeH / 2, TABLE.center.z));
   scene.add(g);
   return g;
 }
@@ -221,6 +201,7 @@ export function createStage(containerEl) {
 
   buildRoom(scene);
   buildTable(scene);
+  const patient = createPatient(scene);
   const spot = buildSurgicalLight(scene);
   const surgeonGroup = buildSurgeon(scene);
   const surgeonHead = surgeonGroup.userData.surgeonHead;
@@ -232,6 +213,7 @@ export function createStage(containerEl) {
     return () => callbacks.delete(cb);
   }
   onFrame((dt) => handoffMarker.userData.update(dt));
+  onFrame((dt) => patient.tick(dt));
 
   function disableShadows() {
     if (!renderer.shadowMap.enabled) return;
@@ -342,5 +324,5 @@ export function createStage(containerEl) {
     ld.remove();
   }
 
-  return { scene, camera, renderer, controls, onFrame, handoffMarker, surgeonHead, setCameraFocus, dispose };
+  return { scene, camera, renderer, controls, onFrame, handoffMarker, surgeonHead, patient, setCameraFocus, dispose };
 }
