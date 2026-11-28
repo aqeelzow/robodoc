@@ -17,7 +17,17 @@ VoiceOS ──stdio──▶ mcp/index.js ──POST /api/command──▶ bridg
 | `PHRASES.md` | What to say for each demo line |
 | `test/` | Stdio tests against a fake bridge |
 
-## Install on the demo laptop
+## Install by URL (VoiceOS asks for an "MCP server URL")
+1. Start the bridge (P2's `npm run dev`, port 3000).
+2. In `mcp/`: `npm run http`. It prints `paste http://localhost:8787/mcp into VoiceOS`.
+3. Paste **`http://localhost:8787/mcp`** into VoiceOS.
+4. If VoiceOS won't accept `http://localhost` (it may connect from its cloud, or require https), open a public tunnel in another terminal:
+   `npx cloudflared tunnel --url http://localhost:8787`
+   and paste the printed `https://<random>.trycloudflare.com` address **with `/mcp` on the end**. The address changes every time you restart the tunnel.
+
+Change the port with `PORT=9000 npm run http`. Confirmation cards live in `voiceos.integration.json`, so they only appear with the folder install below, not with a URL install.
+
+## Install from folder (stdio)
 1. `npm install` in `mcp/` (or at the repo root once the workspace `package.json` from P2 is merged).
 2. Start the bridge (`npm run dev` at the repo root, P2's server on port 3000).
 3. `npm run smoke` in `mcp/`. Every line should be ✓ except the deliberate "while busy" one.

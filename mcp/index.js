@@ -11,6 +11,8 @@
 import { pathToFileURL } from "node:url";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import http from "node:http";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { enabledTools } from "./tools.js";
 
@@ -153,7 +155,63 @@ export function createServer() {
   return server;
 }
 
+/**
+ * HTTP mode for VoiceOS's "paste an MCP server URL" install. Streamable HTTP,
+ * stateless: each POST /mcp gets a fresh server + transport.
+ */
+export function startHttp(port = Number(process.env.PORT || 8787), host = process.env.HOST || "0.0.0.0") {
+  const httpServer = http.createServer(async (req, res) => {
+    const path = (req.url || "/").split("?")[0];
+    res.setHeader("access-control-allow-origin", "*");
+    res.setHeader("access-control-allow-headers", "*");
+    res.setHeader("access-control-allow-methods", "GET, POST, DELETE, OPTIONS");
+    res.setHeader("access-control-expose-headers", "mcp-session-id");
+    if (req.method === "OPTIONS") return res.writeHead(204).end();
+    if (path === "/" || path === "/health") {
+      res.writeHead(200, { "content-type": "text/plain" });
+      return res.end(`RoboDoc MCP server. Paste this URL into VoiceOS: http://${req.headers.host}/mcp\n`);
+    }
+    if (path !== "/mcp") return res.writeHead(404).end("Not found. The MCP endpoint is /mcp");
+    if (req.method !== "POST") {
+      res.writeHead(405, { "content-type": "application/json", allow: "POST" });
+      return res.end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed." }, id: null }));
+    }
+
+    let raw = "";
+    for await (const chunk of req) raw += chunk;
+    let body;
+    try {
+      body = raw ? JSON.parse(raw) : undefined;
+    } catch {
+      res.writeHead(400, { "content-type": "application/json" });
+      return res.end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32700, message: "Parse error" }, id: null }));
+    }
+
+    const server = createServer();
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    res.on("close", () => {
+      transport.close();
+      server.close();
+    });
+    try {
+      await server.connect(transport);
+      await transport.handleRequest(req, res, body);
+    } catch (err) {
+      log("http error:", err);
+      if (!res.headersSent) res.writeHead(500).end();
+    }
+  });
+  httpServer.listen(port, host, () => {
+    log(`HTTP mode: paste http://localhost:${port}/mcp into VoiceOS (bridge at ${BRIDGE_URL}, ${enabledTools().length} tools)`);
+  });
+  return httpServer;
+}
+
 async function main() {
+  if (process.argv.includes("--http") || process.env.MCP_TRANSPORT === "http") {
+    startHttp();
+    return;
+  }
   const server = createServer();
   await server.connect(new StdioServerTransport());
   log(`ready, bridge at ${BRIDGE_URL}, ${enabledTools().length} tools`);

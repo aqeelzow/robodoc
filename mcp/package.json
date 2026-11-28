@@ -8,6 +8,7 @@
   "scripts": {
     "start": "node index.js",
     "smoke": "node smoke.js",
+    "http": "node index.js --http",
     "test": "node --test test/*.test.js",
     "manifest": "node build-manifest.js",
     "manifest:local": "node build-manifest.js --absolute"
