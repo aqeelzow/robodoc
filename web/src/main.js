@@ -147,9 +147,8 @@ async function init() {
     .then((s) => { if (s && !gotLiveState) { setConn(true); render(s); } })
     .catch(() => {});
 
-  // Hard STOP: button and Esc key. Never goes through voice.
-  // Ctrl+Alt is VoiceOS's talk key. While the arm is moving, that key retracts
-  // immediately. "Arm instant stop" also hears the word "stop" on this machine.
+  // STOP button and Esc never go through voice. Ctrl+Alt retracts a moving arm.
+  // A spoken "stop" from VoiceOS is ignored by the bridge.
   startEstopListener();
   const hardStop = () => {
     window.dispatchEvent(new CustomEvent("robodoc-estop"));

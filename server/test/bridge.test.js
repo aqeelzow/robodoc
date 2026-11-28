@@ -169,6 +169,19 @@ test("ctrl+alt cancels a handoff only while the arm is already moving", () => {
   assert.equal(pushToTalkCancelsNow("stopped"), false);
 });
 
+test("a spoken stop from VoiceOS does not move the arm", () => {
+  const subject = store();
+  const handed = dispatch(subject, COMMAND.HAND_INSTRUMENT, { instrument: "scalpel" }, "voice");
+  const voiceStop = dispatch(subject, COMMAND.STOP, {}, "voice");
+  assert.equal(voiceStop.ok, true);
+  assert.equal(voiceStop.message, "");
+  assert.equal(voiceStop.logEntry, null);
+  assert.equal(voiceStop.state.robot.status, "busy");
+  assert.equal(voiceStop.state.robot.currentTask.id, handed.task.id);
+  assert.equal(voiceStop.state.instruments.scalpel.location, "moving");
+  assert.equal(voiceStop.state.log.length, handed.state.log.length);
+});
+
 test("after estop the next spoken instrument still hands", () => {
   assert.equal(isEstopPhrase("Stop!"), true);
   assert.equal(isEstopPhrase("please freeze the arm"), true);

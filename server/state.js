@@ -90,6 +90,10 @@ export function createStore({ manifest, now = () => new Date(), initial = "clean
       const args = command.args ?? {};
       const source = SOURCES.has(command.source) ? command.source : "manual";
       const ctx = context();
+      // Spoken "stop" from VoiceOS is ignored. Ctrl+Alt, the STOP button, and the text box still cancel.
+      if (type === COMMAND.STOP && source === "voice") {
+        return { ok: true, message: "", state, logEntry: null, task: null, clearTask: false };
+      }
       const result = route(state, type, args, ctx);
       return withLog(result, type, args, source, ctx.nowMs);
     },
