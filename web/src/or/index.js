@@ -48,7 +48,7 @@ function postComplete(taskId) {
   }
 }
 
-export function createOR(containerEl, manifest) {
+export function createOR(containerEl, manifest, options = {}) {
   const stage = createStage(containerEl);
   const instruments = createInstruments(stage.scene);
   const arm = createArm(stage.scene);
@@ -111,6 +111,7 @@ export function createOR(containerEl, manifest) {
   } catch (e) {
     console.warn("[or] scenario init failed", e);
   }
+  if (options?.openScenarioMenu) scenarios?.openMenu?.();
   stage.onFrame((dt) => {
     try {
       scenarios?.tick(dt);
