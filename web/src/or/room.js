@@ -313,7 +313,8 @@ function buildAnesthesiaCart(scene, x, z, yaw) {
   mon.position.set(0.1, 1.3, -0.05);
   mon.rotation.x = -0.1;
   add(mon, rbox(0.4, 0.28, 0.05, 0.02), white, 0, 0, 0);
-  add(mon, new THREE.PlaneGeometry(0.34, 0.22), mat(0x0f2a30, { emissive: 0x2fd6b8, emissiveIntensity: 0.55, roughness: 0.3 }), 0, 0, 0.027, false);
+  const screen = add(mon, new THREE.PlaneGeometry(0.36, 0.18), mat(0x0f2a30, { emissive: 0x2fd6b8, emissiveIntensity: 0.55, roughness: 0.3 }), 0, 0, 0.027, false);
+  screen.name = "anesthesiaScreen"; // vitals.js finds it by name
   g.add(mon);
   // canister + tubing
   add(g, cyl(0.06, 0.28, 16), glassMat(), 0.32, 0.5, 0.05, false);
