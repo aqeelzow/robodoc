@@ -647,7 +647,25 @@ export function createScenarioRunner({ stage, arView, vitals, containerEl, manif
   }
 
   function evaluate(state) {
-    if (phase !== "running" || !state) return;
+    if (!state) return;
+    // After the scenario ends you can still pick up the bonus objectives (no fail or time checks).
+    if (phase === "won" || phase === "failed") {
+      for (const o of sc.objectives) {
+        if (!o.bonus || ctx.done[o.id]) continue;
+        let ok = false;
+        try {
+          ok = objectiveDone(o, state);
+        } catch {
+          ok = false;
+        }
+        if (ok) {
+          ctx.done[o.id] = true;
+          ctx.doneAt[o.id] = t;
+        }
+      }
+      return;
+    }
+    if (phase !== "running") return;
     ctx.t = t;
     for (const o of sc.objectives) {
       if (ctx.done[o.id]) continue;
@@ -745,12 +763,14 @@ export function createScenarioRunner({ stage, arView, vitals, containerEl, manif
 
   // ---------------------------------------------------------------- gaze + clicks
   function tickGaze(dt) {
-    if (phase !== "running" || !interact || !lastState) {
+    const ended = phase === "won" || phase === "failed";
+    if (!(phase === "running" || ended) || !interact || !lastState) {
       interact?.setGazeProgress?.(0);
       return;
     }
     let show = 0;
     for (const o of sc.objectives) {
+      if (ended && !o.bonus) continue; // after the end only bonus looks still count
       if (!lookEligible(o, lastState)) continue;
       if (interact.gazeOn(o.look || [])) {
         ctx.gaze[o.id] = (ctx.gaze[o.id] || 0) + dt;
@@ -940,7 +960,11 @@ export function createScenarioRunner({ stage, arView, vitals, containerEl, manif
       if (phase === "brief") {
         briefT += dt;
         if (briefT >= BRIEF_S) go();
-      } else if (phase === "running") {
+      } else if (phase === "won" || phase === "failed") {
+        tickGaze(dt);
+        evaluate(lastState);
+      }
+      if (phase === "running") {
         t += dt;
         goFlash = Math.max(0, goFlash - dt);
         idleT += dt;
