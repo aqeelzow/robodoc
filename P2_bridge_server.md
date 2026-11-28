@@ -1,5 +1,7 @@
 # Person 2: Bridge Server, State + Integration Lead
 
+> **Spec update:** Add `system.reset_all` (instruments on tray, arm home, viewer closed, overlay hidden, log cleared). `count_instruments` must also say "All 7 instruments accounted for." when everything is on the tray. Parser should handle "count", "stop" and "reset all". Do not cut `count_instruments`. See SPEC.md sections 0, 4.2 and 8.
+
 **You own:** `server/`, `shared/`, `scripts/demo.sh`, repo setup and merges to `main`.
 **You depend on:** nobody. You're the hub.
 **Others depend on you for:** a running stub by **0:30**, the state shape, and the fixture file everyone develops against.

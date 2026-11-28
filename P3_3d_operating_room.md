@@ -1,5 +1,7 @@
 # Person 3: 3D Operating Room (three.js)
 
+> **Spec update:** Fallback rule: if the arm isn't animating a handoff by Checkpoint 2, switch to the instrument gliding from tray to surgeon on its own (no arm). `system.reset_all` must return the scene to its start pose and hide the overlay. See SPEC.md sections 0, 4.2 and 8.
+
 **You own:** `web/src/or/`.
 **You depend on:** state from SSE (use `shared/fixtures/state.json` until Person 2's stub is up at 0:30). Person 5 owns the page layout and passes you state.
 **Others depend on you for:** the visual centerpiece of the demo.
