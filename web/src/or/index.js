@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { createStage } from "./scene.js";
 import { createInstruments } from "./instruments.js";
 import { createArm } from "./arm.js";
+import { createOverlay } from "./overlay.js";
 import { INSTRUMENT_NAMES } from "./constants.js";
 
 // A task whose startedAt is older than this on the first state we ever see was
@@ -46,7 +47,27 @@ export function createOR(containerEl, manifest) {
   const stage = createStage(containerEl);
   const instruments = createInstruments(stage.scene);
   const arm = createArm(stage.scene);
-  void manifest; // reserved for the AR overlay stretch
+  let overlay = null;
+  try {
+    overlay = createOverlay(stage.scene, manifest);
+  } catch (e) {
+    console.warn("[or] overlay init failed", e);
+  }
+  stage.onFrame((dt) => {
+    try {
+      overlay?.tick(dt);
+    } catch (e) {
+      console.warn("[or] overlay tick failed", e);
+    }
+  });
+
+  function focus(mode) {
+    try {
+      stage.setCameraFocus?.(mode);
+    } catch (e) {
+      console.warn("[or] setCameraFocus failed", e);
+    }
+  }
 
   // What the scene currently shows, so update() only moves things that changed.
   const placed = {};
@@ -112,6 +133,7 @@ export function createOR(containerEl, manifest) {
   function endTaskVisuals(name) {
     if (name) instruments.setHighlight(name, false);
     stage.handoffMarker?.setActive?.(false);
+    focus("default");
   }
 
   function abort() {
@@ -142,6 +164,7 @@ export function createOR(containerEl, manifest) {
       if (!instruments.meshes[name]) throw new Error(`unknown instrument ${name}`);
       instruments.setHighlight(name, true);
       stage.handoffMarker?.setActive?.(true);
+      focus("tray");
       arm.setGrip(false, 150); // fire and forget; its promise swallows cancellation
 
       if (task.action === "hand") {
@@ -221,6 +244,11 @@ export function createOR(containerEl, manifest) {
 
   function update(state) {
     try {
+      overlay?.update(state); // independent of the robot: runs for every state, stopped/busy included
+    } catch (e) {
+      console.warn("[or] overlay update failed", e);
+    }
+    try {
       if (!state || !state.robot) return;
       const robot = state.robot;
       const status = robot.status || "idle";
@@ -230,6 +258,7 @@ export function createOR(containerEl, manifest) {
       if (status === "stopped") {
         if (run) abort();
         else arm.freeze();
+        focus("default");
         needsHome = true;
         if (task) lastTaskId = task.id; // never resume a task after a stop
         firstUpdate = false;
