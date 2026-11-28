@@ -1,0 +1,29 @@
+{
+  "patient": { "id": "p1", "name": "Jordan Rivera", "age": 58, "procedure": "Laparoscopic cholecystectomy" },
+  "robot": {
+    "status": "idle",
+    "pose": "home",
+    "currentTask": null,
+    "queue": []
+  },
+  "instruments": {
+    "scalpel":       { "location": "tray", "slot": 0 },
+    "forceps":       { "location": "tray", "slot": 1 },
+    "scissors":      { "location": "tray", "slot": 2 },
+    "needle_driver": { "location": "tray", "slot": 3 },
+    "hemostat":      { "location": "tray", "slot": 4 },
+    "retractor":     { "location": "tray", "slot": 5 },
+    "suction":       { "location": "tray", "slot": 6 }
+  },
+  "viewer": {
+    "studyId": null,
+    "sliceIndex": 0,
+    "zoom": 1,
+    "pan": { "x": 0, "y": 0 },
+    "window": "default"
+  },
+  "ar": { "overlayVisible": false },
+  "log": [
+    { "id": "l_1", "ts": 1764343200000, "source": "voice", "type": "robot.hand_instrument", "args": {"instrument":"scalpel"}, "ok": true, "message": "Handing scalpel to surgeon." }
+  ]
+}

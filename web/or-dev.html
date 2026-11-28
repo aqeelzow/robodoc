@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OR dev</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; }
+    body { display: flex; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #0b0c0f; }
+    #or { flex: 0 0 75%; height: 100%; position: relative; }
+    #panel {
+      flex: 1 1 25%; height: 100%; box-sizing: border-box; padding: 16px;
+      background: #16181d; color: #e6e6e6; overflow-y: auto;
+      display: flex; flex-direction: column; gap: 12px; font-size: 14px;
+    }
+    #panel h1 { font-size: 16px; margin: 0; }
+    #panel label { display: flex; flex-direction: column; gap: 4px; }
+    #panel select, #panel button {
+      font: inherit; padding: 6px 8px; border-radius: 4px;
+      border: 1px solid #3a3f4a; background: #0f1115; color: #e6e6e6;
+    }
+    #panel .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    #panel button { cursor: pointer; }
+    #panel button:hover { background: #22262e; }
+    #log {
+      margin: 0; padding: 8px; background: #0f1115; border: 1px solid #3a3f4a;
+      border-radius: 4px; font: 12px ui-monospace, Menlo, monospace;
+      white-space: pre-wrap; word-break: break-word; min-height: 120px;
+    }
+  </style>
+</head>
+<body>
+  <div id="or"></div>
+  <aside id="panel">
+    <h1>OR dev</h1>
+    <label>Instrument
+      <select id="instrument">
+        <option value="scalpel">scalpel</option>
+        <option value="forceps">forceps</option>
+        <option value="scissors">scissors</option>
+        <option value="needle_driver">needle_driver</option>
+        <option value="hemostat">hemostat</option>
+        <option value="retractor">retractor</option>
+        <option value="suction">suction</option>
+      </select>
+    </label>
+    <div class="buttons">
+      <button id="hand">Hand</button>
+      <button id="return">Return</button>
+      <button id="stop">Stop</button>
+      <button id="reset">Reset</button>
+    </div>
+    <pre id="log"></pre>
+  </aside>
+
+  <script type="module">
+    import { createOR } from "./src/or/index.js";
+    import {
+      idleState,
+      handState,
+      atSurgeonState,
+      returnState,
+      stoppedState,
+      resetState,
+    } from "./src/or/fixtures.js";
+
+    const logEl = document.getElementById("log");
+    const entries = [];
+    function log(msg) {
+      const time = new Date().toLocaleTimeString();
+      entries.push(`${time}  ${msg}`);
+      while (entries.length > 8) entries.shift();
+      logEl.textContent = entries.join("\n");
+    }
+
+    let current = idleState();
+    let counter = 1;
+
+    // No server here: answer the scene's completion POST locally.
+    const realFetch = window.fetch.bind(window);
+    window.fetch = (input, init = {}) => {
+      const raw = typeof input === "string" ? input : input.url;
+      const url = new URL(raw, location.href);
+      const method = (init.method || (typeof input !== "string" && input.method) || "GET").toUpperCase();
+      if (method === "POST" && url.pathname === "/api/robot/complete") {
+        const body = typeof init.body === "string" ? JSON.parse(init.body) : {};
+        const task = current.robot.currentTask;
+        if (task && task.id === body.taskId) {
+          if (task.action === "hand") {
+            current = atSurgeonState(task.instrument);
+            log(`done: hand ${task.instrument} (${task.id}) -> surgeon`);
+          } else {
+            current = idleState();
+            log(`done: return ${task.instrument} (${task.id}) -> tray`);
+          }
+          or.update(current);
+        } else {
+          log(`complete ignored, no matching task (${body.taskId})`);
+        }
+        return Promise.resolve(new Response(JSON.stringify({ ok: true }), {
+          headers: { "Content-Type": "application/json" },
+        }));
+      }
+      return realFetch(input, init);
+    };
+
+    const or = createOR(document.querySelector("#or"), { patients: [], studies: [] });
+    or.update(current);
+
+    const sel = document.getElementById("instrument");
+
+    document.getElementById("hand").addEventListener("click", () => {
+      const id = "t_" + counter++;
+      current = handState(sel.value, id);
+      or.update(current);
+      log(`hand ${sel.value} (${id})`);
+    });
+
+    document.getElementById("return").addEventListener("click", () => {
+      const id = "t_" + counter++;
+      current = returnState(sel.value, id);
+      or.update(current);
+      log(`return ${sel.value} (${id})`);
+    });
+
+    document.getElementById("stop").addEventListener("click", () => {
+      current = stoppedState(current);
+      or.update(current);
+      log("stop");
+    });
+
+    document.getElementById("reset").addEventListener("click", () => {
+      current = resetState();
+      or.update(current);
+      log("reset");
+    });
+  </script>
+</body>
+</html>
