@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
+import { trolley } from "./room.js";
 import {
   INSTRUMENT_NAMES,
   LABELS,
@@ -142,36 +143,38 @@ function makeLabel(text, lift) {
 export function createInstruments(scene) {
   const tray = new THREE.Group();
   const top = TRAY.center.y;
-  const trayMat = new THREE.MeshStandardMaterial({ color: 0xaab4ba, metalness: 0.8, roughness: 0.35 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x7d8991, metalness: 0.7, roughness: 0.4 });
+  const { rbox, mat, glassMat, add, PALETTE } = trolley;
+  const white = mat(PALETTE.white, { roughness: 0.4 });
+  const darkMat = mat(0xb4c2c8, { roughness: 0.5 });
+  const dark = mat(PALETTE.dark);
   const width = TRAY.slotCount * TRAY.slotSpacing + 0.06;
+  const cx = TRAY.center.x, cz = TRAY.center.z, D = TRAY.depth;
 
-  const plate = box(trayMat, width, 0.016, TRAY.depth, TRAY.center.x, top - 0.008, TRAY.center.z);
-  plate.receiveShadow = true;
-  tray.add(plate);
-  // raised rim
-  const rimH = 0.012;
-  const rim = (w, d, x, z) => tray.add(box(trayMat, w, rimH, d, x, top + rimH / 2 - 0.004, z));
-  rim(width, 0.008, TRAY.center.x, TRAY.center.z - TRAY.depth / 2 + 0.004);
-  rim(width, 0.008, TRAY.center.x, TRAY.center.z + TRAY.depth / 2 - 0.004);
-  rim(0.008, TRAY.depth, TRAY.center.x - width / 2 + 0.004, TRAY.center.z);
-  rim(0.008, TRAY.depth, TRAY.center.x + width / 2 - 0.004, TRAY.center.z);
-  // slot dividers
+  // glass top shelf: surface at TRAY.center.y, slots unchanged
+  add(tray, rbox(width, 0.016, D, 0.006), glassMat(), cx, top - 0.008, cz, false);
+  const fr = 0.014;
+  add(tray, rbox(width + 0.02, 0.03, fr, 0.006), white, cx, top - 0.015, cz - D / 2 - fr / 2 + 0.004);
+  add(tray, rbox(width + 0.02, 0.03, fr, 0.006), white, cx, top - 0.015, cz + D / 2 + fr / 2 - 0.004);
+  add(tray, rbox(fr, 0.03, D, 0.006), white, cx - width / 2 - fr / 2 + 0.004, top - 0.015, cz);
+  add(tray, rbox(fr, 0.03, D, 0.006), white, cx + width / 2 + fr / 2 - 0.004, top - 0.015, cz);
   for (let i = 0; i <= TRAY.slotCount; i++) {
-    const x = TRAY.center.x + (i - TRAY.slotCount / 2) * TRAY.slotSpacing;
-    tray.add(box(darkMat, 0.003, 0.004, TRAY.depth - 0.04, x, top + 0.002, TRAY.center.z));
+    const x = cx + (i - TRAY.slotCount / 2) * TRAY.slotSpacing;
+    tray.add(box(darkMat, 0.003, 0.003, D - 0.04, x, top + 0.0015, cz));
   }
-  // Mayo stand: pole + base
-  const poleH = top - 0.02;
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, poleH, 14), trayMat);
-  pole.position.set(TRAY.center.x, poleH / 2 + 0.04, TRAY.center.z);
-  pole.castShadow = true;
-  tray.add(pole);
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.19, 0.04, 24), darkMat);
-  base.position.set(TRAY.center.x, 0.02, TRAY.center.z);
-  base.castShadow = true;
-  base.receiveShadow = true;
-  tray.add(base);
+  // lower glass shelf + frame
+  const shelfY = 0.38;
+  add(tray, rbox(width, 0.014, D, 0.006), glassMat(), cx, shelfY, cz, false);
+  add(tray, rbox(width + 0.02, 0.025, D + 0.02, 0.008), white, cx, shelfY - 0.02, cz);
+  // four white legs with casters, base runners
+  const legH = top - 0.1;
+  const lx = width / 2 - 0.005, lz = D / 2 - 0.005;
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      add(tray, rbox(0.028, legH, 0.028, 0.012), white, cx + sx * lx, 0.1 + legH / 2 - 0.02, cz + sz * lz);
+      add(tray, rbox(0.05, 0.03, 0.05, 0.012), dark, cx + sx * lx, 0.05, cz + sz * lz, false);
+    }
+    add(tray, rbox(0.03, 0.025, D + 0.08, 0.01), white, cx + sx * lx, 0.075, cz);
+  }
   scene.add(tray);
 
   const meshes = {};

@@ -10,6 +10,7 @@ import {
   TRAY,
   COLORS,
 } from "./constants.js";
+import { buildRoom, buildTableFurniture } from "./room.js";
 
 // Locally tuned framing (constants.js CAMERA is left untouched). Projected with
 // a three.js camera at the real panel aspect (~1056x800): tray, robot base and
@@ -34,38 +35,9 @@ function mesh(geo, material, x = 0, y = 0, z = 0) {
   return m;
 }
 
-function buildRoom(scene) {
-  // floor
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(7.5, 6), mat(COLORS.floor, { roughness: 0.85 }));
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.set(0.5, 0, 0.2);
-  floor.receiveShadow = true;
-  scene.add(floor);
-
-  // back wall (behind, -z)
-  const back = new THREE.Mesh(new THREE.PlaneGeometry(7.5, 3.2), mat(COLORS.wall, { roughness: 0.9 }));
-  back.position.set(0.5, 1.6, -2.8);
-  back.receiveShadow = true;
-  scene.add(back);
-
-  // left wall (-x), faces +x
-  const left = new THREE.Mesh(new THREE.PlaneGeometry(6, 3.2), mat(COLORS.wall, { roughness: 0.9 }));
-  left.rotation.y = Math.PI / 2;
-  left.position.set(-3.25, 1.6, 0.2);
-  left.receiveShadow = true;
-  scene.add(left);
-}
-
 function buildTable(scene) {
   const g = new THREE.Group();
-  const metal = mat(COLORS.table, { metalness: 0.5, roughness: 0.45 });
-  const topThick = 0.08;
-  g.add(mesh(new THREE.BoxGeometry(TABLE.length, topThick, TABLE.width), metal,
-    TABLE.center.x, TABLE.topY - topThick / 2, TABLE.center.z));
-  // pedestal + base
-  g.add(mesh(new THREE.CylinderGeometry(0.09, 0.11, TABLE.topY - topThick - 0.06, 20), metal,
-    TABLE.center.x, 0.06 + (TABLE.topY - topThick - 0.06) / 2, TABLE.center.z));
-  g.add(mesh(new THREE.BoxGeometry(1.1, 0.06, 0.6), metal, TABLE.center.x, 0.03, TABLE.center.z));
+  buildTableFurniture(g);
 
   // patient: skin body (head toward -x) under a drape
   const skin = mat(COLORS.patientSkin, { roughness: 0.6 });
@@ -84,7 +56,7 @@ function buildTable(scene) {
   const drapeX0 = PATIENT.headX + 0.4;
   const drapeLen = PATIENT.feetX + 0.05 - drapeX0;
   const drapeH = PATIENT.topY - TABLE.topY;
-  const drapeMat = mat(COLORS.drape, { roughness: 0.9 });
+  const drapeMat = mat(0xe3f3ef, { roughness: 0.9 });
   g.add(mesh(new THREE.BoxGeometry(drapeLen, drapeH, 0.5), drapeMat,
     drapeX0 + drapeLen / 2, TABLE.topY + drapeH / 2, TABLE.center.z));
   scene.add(g);
@@ -92,20 +64,9 @@ function buildTable(scene) {
 }
 
 function buildSurgicalLight(scene) {
-  const g = new THREE.Group();
   const y = 2.7;
-  const metal = mat(0xb8c0c6, { metalness: 0.6, roughness: 0.4 });
-  g.add(mesh(new THREE.CylinderGeometry(0.02, 0.02, 3.2 - y + 0.2, 8), metal, 0, y + (3.2 - y + 0.2) / 2, 0));
-  const disc = mesh(
-    new THREE.CylinderGeometry(0.32, 0.36, 0.06, 32),
-    mat(0xf4f8fa, { emissive: 0xdff4ff, emissiveIntensity: 0.8, roughness: 0.3 }),
-    0, y, 0
-  );
-  disc.castShadow = false;
-  g.add(disc);
-  scene.add(g);
-
-  const spot = new THREE.SpotLight(0xeaf6ff, 60, 8, 0.6, 0.5, 1.6);
+  // lamp head + boom are built in room.js (buildRoom, lightY = 2.7)
+  const spot = new THREE.SpotLight(0xfff6ea, 60, 8, 0.6, 0.5, 1.6);
   spot.position.set(0, y - 0.05, 0);
   spot.target.position.set(0, TABLE.topY, 0);
   spot.castShadow = true;
@@ -211,7 +172,7 @@ export function createStage(containerEl) {
   }
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xe6efee);
+  scene.background = new THREE.Color(0xf1f2f0);
 
   const w0 = Math.max(1, containerEl.clientWidth);
   const h0 = Math.max(1, containerEl.clientHeight);
@@ -252,9 +213,9 @@ export function createStage(containerEl) {
   controls.update();
 
   // lighting
-  scene.add(new THREE.HemisphereLight(0xf2fbff, 0xbfd3cf, 0.9));
-  scene.add(new THREE.AmbientLight(0xffffff, 0.25));
-  const fill = new THREE.DirectionalLight(0xe8f4ff, 0.5);
+  scene.add(new THREE.HemisphereLight(0xfffaf0, 0xd8c8b4, 1.25));
+  scene.add(new THREE.AmbientLight(0xffffff, 0.35));
+  const fill = new THREE.DirectionalLight(0xfff4e6, 0.7);
   fill.position.set(3, 4, 4);
   scene.add(fill);
 
