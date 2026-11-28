@@ -32,7 +32,16 @@ export function createViewer(containerEl, manifest) {
   const context = canvas.getContext("2d");
   const hud = ["patient", "study", "view", "window"].map(name =>
     element("div", `p4-hud p4-${name}`));
-  const position = element("progress", "p4-position");
+  const position = element("input", "p4-position");
+  position.type = "range";
+  position.min = 1;
+  position.step = 1;
+  position.setAttribute("aria-orientation", "vertical");
+  position.addEventListener("change", () => {
+    const index = position.valueAsNumber - 1;
+    position.value = state.viewer.sliceIndex + 1;
+    if (index !== state.viewer.sliceIndex) command("imaging.slice", { index });
+  });
   position.setAttribute("aria-label", "Slice position");
   const toolbar = element("div", "p4-toolbar");
   const status = element("div", "p4-status");
@@ -296,6 +305,7 @@ export function createViewer(containerEl, manifest) {
     position.hidden = study.slices.length < 2;
     position.max = study.slices.length;
     position.value = sliceIndex + 1;
+    position.setAttribute("aria-valuetext", labels[2].split("\n")[0]);
     paint();
   }
 

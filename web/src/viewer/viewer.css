@@ -27,8 +27,10 @@
 .p4-position {
   position: absolute;
   inset: 50px 4px 54px auto;
-  width: 4px;
-  height: auto;
+  width: 16px;
+  margin: 0;
+  height: calc(100% - 104px);
+  cursor: pointer;
   writing-mode: vertical-lr;
   accent-color: #ffd76a;
 }
