@@ -94,7 +94,7 @@ function suctionAction(s, ctx) {
     run(w) {
       w.patient?.setSuctioned?.();
       ctx.mem.suctionedAt = ctx.t;
-      return ctx.mem.bleed > 0 ? "Field clear. It's still filling: clamp it." : "Field clear.";
+      return ctx.mem.bleed > 0 ? "Field clear. Now get the clamp and clamp the artery." : "Field clear.";
     },
   };
 }
@@ -116,7 +116,10 @@ export const SCENARIOS = [
     goWorld(w, ctx) {
       ctx.mem.bleed = 1;
     },
-    bleeding: (ctx) => ctx.mem.bleed ?? 0,
+    bleeding: (ctx) => {
+      const b = ctx.mem.bleed ?? 0;
+      return ctx.acted.suction ? Math.min(b, 0.15) : b; // one suction keeps the field clear
+    },
     objectives: [
       {
         id: "find",
@@ -178,7 +181,8 @@ export const SCENARIOS = [
     targets: {
       bleed(s, ctx) {
         // the pool: suction first, then the clamp once the hemostat is in hand
-        if (ctx.acted.suction && inHand(s, "hemostat")) return { name: "Bleeding vessel", ...clampAction(s, ctx) };
+        if (ctx.acted.clamp) return { name: "Cystic artery (clamped)" };
+        if (ctx.acted.suction) return { name: "Bleeding vessel", ...clampAction(s, ctx) };
         return { name: "Blood pool", ...suctionAction(s, ctx) };
       },
       cysticArtery: (s, ctx) => (ctx.acted.clamp ? { name: "Cystic artery (clamped)" } : { name: "Cystic artery (bleeding)", ...clampAction(s, ctx) }),
