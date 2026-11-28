@@ -2,7 +2,7 @@
   {
     "id": "whole-body-demo-0",
     "patientId": "demo",
-    "description": "L leg \u00b7 axial teaching CT",
+    "description": "L leg \u00b7 axial CT",
     "bodyPart": "L leg",
     "modality": "CT",
     "date": "2026-11-28",
@@ -59,7 +59,7 @@
   {
     "id": "whole-body-demo-1",
     "patientId": "demo",
-    "description": "R leg \u00b7 axial teaching CT",
+    "description": "R leg \u00b7 axial CT",
     "bodyPart": "R leg",
     "modality": "CT",
     "date": "2026-11-28",
@@ -116,7 +116,7 @@
   {
     "id": "whole-body-demo-2",
     "patientId": "demo",
-    "description": "L arm \u00b7 axial teaching CT",
+    "description": "L arm \u00b7 axial CT",
     "bodyPart": "L arm",
     "modality": "CT",
     "date": "2026-11-28",
@@ -173,7 +173,7 @@
   {
     "id": "whole-body-demo-3",
     "patientId": "demo",
-    "description": "R arm \u00b7 axial teaching CT",
+    "description": "R arm \u00b7 axial CT",
     "bodyPart": "R arm",
     "modality": "CT",
     "date": "2026-11-28",
@@ -230,7 +230,7 @@
   {
     "id": "whole-body-demo-4",
     "patientId": "demo",
-    "description": "Abdomen \u00b7 axial teaching CT",
+    "description": "Abdomen \u00b7 axial CT",
     "bodyPart": "Abdomen",
     "modality": "CT",
     "date": "2026-11-28",
