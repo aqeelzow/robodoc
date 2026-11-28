@@ -1,5 +1,7 @@
 # Person 5: App Shell, Imaging Data, Demo + Pitch
 
+> **Spec update:** Add an always-visible instrument count panel ("6 of 7 on tray · scalpel with surgeon", green "All 7 accounted for"), a big red STOP button (posts `robot.stop` directly, never via voice) and a Reset all button (posts `system.reset_all`). Find and cite one real statistic on retained surgical instruments for the slide. Demo script is now the 2-minute prelim version in SPEC.md section 8. See SPEC.md sections 0, 4.2 and 8.
+
 **You own:** `web/index.html`, `web/src/main.js`, styles, `web/public/studies/`, the demo script, pitch slides and the backup video.
 **You depend on:** Person 2's SSE (fixture until 0:30), `createOR` from Person 3, `createViewer` from Person 4, `PHRASES.md` from Person 1.
 **Others depend on you for:** the page they render into (by 0:30) and the phantom CT images (by 0:30).
