@@ -1,5 +1,6 @@
 import fixture from "../shared/fixtures/state.json" with { type: "json" };
 import { COMMAND, UNKNOWN_MESSAGE } from "../shared/commands.js";
+import { ESTOP_HOLD_MESSAGE, VOICE_HOLD_MS } from "../shared/estop.js";
 import { handleImaging, handleOverlay } from "./handlers/imaging.js";
 import { completeTask, handleRobot } from "./handlers/robot.js";
 import { handleResetAll } from "./handlers/system.js";
@@ -32,6 +33,9 @@ export function createStore({ manifest, now = () => new Date(), initial = "clean
   let state = initial === "fixture" ? structuredClone(fixture) : createCleanState(manifest);
   let logSeq = maxNumericId(state.log, "l_");
   let taskSeq = maxNumericId(state.robot.currentTask ? [state.robot.currentTask] : [], "t_");
+  let voiceHoldUntil = 0;
+
+  const SOURCES = new Set(["voice", "manual", "scene", "timeout", "estop"]);
 
   function context() {
     const nowDate = now();
@@ -86,9 +90,21 @@ export function createStore({ manifest, now = () => new Date(), initial = "clean
     dispatch(command = {}) {
       const type = command.type;
       const args = command.args ?? {};
-      const source = command.source === "voice" ? "voice" : command.source === "scene" || command.source === "timeout" ? command.source : "manual";
+      const source = SOURCES.has(command.source) ? command.source : "manual";
       const ctx = context();
+      const motion = type === COMMAND.HAND_INSTRUMENT || type === COMMAND.RETURN_INSTRUMENT;
+      if (motion && source === "voice" && ctx.nowMs < voiceHoldUntil) {
+        return withLog(
+          { ok: false, message: ESTOP_HOLD_MESSAGE, state },
+          type,
+          args,
+          source,
+          ctx.nowMs,
+        );
+      }
       const result = route(state, type, args, ctx);
+      if (type === COMMAND.STOP && result.ok) voiceHoldUntil = ctx.nowMs + VOICE_HOLD_MS;
+      if (type === COMMAND.RESET || type === COMMAND.RESET_ALL) voiceHoldUntil = 0;
       return withLog(result, type, args, source, ctx.nowMs);
     },
     complete(taskId, source = "scene") {

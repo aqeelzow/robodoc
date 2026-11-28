@@ -5,6 +5,7 @@
 // sends commands and renders what comes back over SSE.
 
 import fixture from "../../shared/fixtures/state.json";
+import { startEstopListener } from "./estop.js";
 
 // Person 3 and 4 modules are picked up automatically once they exist, so nobody
 // has to edit this file (and no merge conflicts) when they land:
@@ -106,6 +107,12 @@ function renderCount(instruments) {
     .join("");
 }
 
+function sourceIcon(source) {
+  if (source === "voice") return "🎙";
+  if (source === "estop") return "🛑";
+  return "⌨";
+}
+
 function describe(entry) {
   const a = entry.args || {};
   const label = {
@@ -132,7 +139,7 @@ function renderLog(log) {
   $("log").innerHTML = entries
     .map(
       (e, i) => `<li class="${e.ok ? "" : "bad"} ${isNew && i === 0 ? "new" : ""}">
-        <span>${e.source === "voice" ? "🎙" : "⌨"}</span>
+        <span>${sourceIcon(e.source)}</span>
         <span>${timeOf(e.ts)}</span>
         <span class="msg">${escapeHtml(e.message || "")}</span>
       </li>`
@@ -143,7 +150,7 @@ function renderLog(log) {
     $("banner-text").innerHTML =
       `<span class="said">${escapeHtml(describe(newest))}</span> → ` +
       `<span class="reply ${newest.ok ? "" : "bad"}">${escapeHtml(newest.message || "")}</span>`;
-    $("banner").querySelector(".banner-icon").textContent = newest.source === "voice" ? "🎙" : "⌨";
+    $("banner").querySelector(".banner-icon").textContent = sourceIcon(newest.source);
     if (isNew && lastLogId !== null) {
       const b = $("banner");
       b.classList.remove("flash");
@@ -197,6 +204,8 @@ async function init() {
     .catch(() => {});
 
   // Hard STOP: button and Esc key. Never goes through voice.
+  // "Arm instant stop" is the local ear: "stop" hits /api/estop before VoiceOS answers.
+  startEstopListener();
   $("btn-stop").addEventListener("click", () => sendCommand("robot.stop"));
   window.addEventListener("keydown", (e) => { if (e.key === "Escape") sendCommand("robot.stop"); });
 
