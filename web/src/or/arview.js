@@ -13,7 +13,7 @@ import { LABELS, SURGEON } from "./constants.js";
 // and leaves the center column free for the patient, tray and handoff.
 
 const EYE_FALLBACK = { x: SURGEON.position.x, y: SURGEON.position.y + 1.62, z: SURGEON.position.z };
-const LOOK = new THREE.Vector3(0.32, 0.9, -0.3); // across the abdomen toward the tray
+const LOOK = new THREE.Vector3(0.22, 0.9, -0.25); // across the abdomen toward the tray; keeps the field (NDC ~-0.22,-0.14) clear of the left HUD column
 const SURGEON_FOV = 66;
 const SURGEON_NEAR = 0.02;
 const FLY_S = 1.2;
@@ -22,13 +22,21 @@ const HUD_FADE_S = 0.3;
 const PANEL_FADE_S = 0.3;
 const HUD_D = 1; // HUD plane distance in front of the camera
 const HIDE_HEAD_DIST = 0.45;
+// look-around (surgeon view): yaw relative to the default view, pitch absolute (natural head range)
+const YAW_MAX = THREE.MathUtils.degToRad(75);
+const PITCH_MIN = THREE.MathUtils.degToRad(-68); // a bit past -60 so the hands/handoff point are reachable
+const PITCH_MAX = THREE.MathUtils.degToRad(25);
+const FOV_MIN = 50;
+const FOV_MAX = 75;
+const LOOK_SMOOTH = 14; // 1/s
+const CLICK_PX = 5;
 
-const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
-const CYAN = "#5ee6ff";
-const CYAN_DIM = "rgba(94,230,255,0.55)";
-const WHITE = "#eefaff";
-const AMBER = "#ffbf47";
-const BG = "rgba(4,30,40,0.74)";
+export const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+export const CYAN = "#5ee6ff";
+export const CYAN_DIM = "rgba(94,230,255,0.55)";
+export const WHITE = "#eefaff";
+export const AMBER = "#ffbf47";
+export const BG = "rgba(4,30,40,0.74)";
 
 function ease(t) {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -39,7 +47,7 @@ function approach(cur, target, dt, s) {
   return cur < target ? Math.min(target, cur + step) : Math.max(target, cur - step);
 }
 
-function makeCanvasPlane(cw, ch, renderOrder) {
+export function makeCanvasPlane(cw, ch, renderOrder) {
   const canvas = document.createElement("canvas");
   canvas.width = cw;
   canvas.height = ch;
@@ -62,7 +70,7 @@ function makeCanvasPlane(cw, ch, renderOrder) {
   return { canvas, ctx, texture, material, mesh, aspect: cw / ch };
 }
 
-function roundRect(ctx, x, y, w, h, r) {
+export function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
   ctx.arcTo(x + w, y, x + w, y + h, r);
@@ -73,15 +81,16 @@ function roundRect(ctx, x, y, w, h, r) {
 }
 
 // Holographic panel frame: translucent fill, thin cyan edge, brighter corner brackets.
-function drawFrame(ctx, w, h) {
+// `style` ({ bg, edge, accent }) recolors it, e.g. for the scenario win/fail cards.
+export function drawFrame(ctx, w, h, style) {
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   roundRect(ctx, 3, 3, w - 6, h - 6, 14);
-  ctx.fillStyle = BG;
+  ctx.fillStyle = style?.bg || BG;
   ctx.fill();
   ctx.lineWidth = 2;
-  ctx.strokeStyle = "rgba(94,230,255,0.55)";
+  ctx.strokeStyle = style?.edge || "rgba(94,230,255,0.55)";
   ctx.stroke();
-  ctx.strokeStyle = CYAN;
+  ctx.strokeStyle = style?.accent || CYAN;
   ctx.lineWidth = 4;
   const L = 26;
   for (const [x, y, dx, dy] of [[4, 4, 1, 1], [w - 4, 4, -1, 1], [4, h - 4, 1, -1], [w - 4, h - 4, -1, -1]]) {
@@ -93,11 +102,11 @@ function drawFrame(ctx, w, h) {
   }
 }
 
-function setFont(ctx, weight, size) {
+export function setFont(ctx, weight, size) {
   ctx.font = `${weight} ${size}px ${FONT}`;
 }
 
-function wrap(ctx, text, maxW) {
+export function wrap(ctx, text, maxW) {
   const words = String(text || "").split(/\s+/).filter(Boolean);
   const lines = [];
   let line = "";
@@ -112,7 +121,7 @@ function wrap(ctx, text, maxW) {
   return lines;
 }
 
-function ellipsize(ctx, text, maxW) {
+export function ellipsize(ctx, text, maxW) {
   let s = String(text || "");
   if (ctx.measureText(s).width <= maxW) return s;
   while (s.length > 1 && ctx.measureText(s + "…").width > maxW) s = s.slice(0, -1);
@@ -136,11 +145,16 @@ export function createARView(stage, instruments, manifest, procedure) {
   let wantSurgeon = false;
   let panelsWanted = { steps: true, scan: true, diagram: true };
   let stepIndex = 0;
-  let task = null; // { action, instrument }
+  let task = null; // { action, instrument, take? }
   let viewerKey = "";
   let study = null;
   let sliceIdx = 0;
   let instLoc = {}; // name -> location
+  let lastState = null;
+  // Local override (scenario mode): { view?, stepIndex?, panels?: {steps,scan,diagram}, suggested?: name|null }.
+  // Any key present wins over server state; setOverride(null) hands control back to state.
+  let override = null;
+  let suggestedOverride; // undefined = the step's instrument, null = none
 
   // ---------------------------------------------------------------- camera
   // phase: room | in | surgeon | hudOut | out | hold
@@ -169,12 +183,14 @@ export function createARView(stage, instruments, manifest, procedure) {
     headMeshes = [];
     const root = stage.surgeonHead?.parent;
     if (!root) return;
-    const p = new THREE.Vector3();
+    const box = new THREE.Box3();
     root.updateWorldMatrix(true, true);
     root.traverse((o) => {
       if (!o.isMesh) return;
-      o.getWorldPosition(p);
-      if (p.y > 1.55) headMeshes.push(o);
+      // Anything whose top reaches up near eye level (head, cap, glasses, and the torso capsule,
+      // whose center is low but whose top sits right under the camera) would fill the view.
+      box.setFromObject(o);
+      if (box.max.y > 1.42) headMeshes.push(o);
     });
   }
   let headHidden = false;
@@ -194,6 +210,105 @@ export function createARView(stage, instruments, manifest, procedure) {
     } catch {
       /* private fields moved: harmless */
     }
+  }
+
+  // ---------------------------------------------------------------- look-around
+  const look = { yaw: 0, pitch: 0, tYaw: 0, tPitch: 0, fov: SURGEON_FOV, tFov: SURGEON_FOV, baseYaw: 0, basePitch: 0, dist: 1 };
+  function resetLook() {
+    eyePos(eye);
+    const d = tmpT.copy(LOOK).sub(eye);
+    look.dist = Math.max(0.3, d.length());
+    look.baseYaw = Math.atan2(-d.x, -d.z);
+    look.basePitch = Math.asin(THREE.MathUtils.clamp(d.y / look.dist, -1, 1));
+    look.yaw = look.tYaw = 0;
+    look.pitch = look.tPitch = 0;
+    look.fov = look.tFov = SURGEON_FOV;
+  }
+  function clampLook() {
+    look.tYaw = THREE.MathUtils.clamp(look.tYaw, -YAW_MAX, YAW_MAX);
+    look.tPitch = THREE.MathUtils.clamp(look.tPitch, PITCH_MIN - look.basePitch, PITCH_MAX - look.basePitch);
+    look.tFov = THREE.MathUtils.clamp(look.tFov, FOV_MIN, FOV_MAX);
+  }
+  function smoothLook(dt) {
+    const a = 1 - Math.exp(-dt * LOOK_SMOOTH);
+    look.yaw += (look.tYaw - look.yaw) * a;
+    look.pitch += (look.tPitch - look.pitch) * a;
+    look.fov += (look.tFov - look.fov) * a;
+  }
+  const lookActive = () => phase === "surgeon";
+
+  let interaction = null; // interact.js instance (hover/click/gaze), set by index.js
+  const dom = stage.renderer?.domElement || null;
+  let drag = null; // { id, x, y, sx, sy, moved, dragging }
+  function onPointerDown(e) {
+    if (!lookActive()) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: 0, dragging: false };
+    try {
+      dom.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+  }
+  function onPointerMove(e) {
+    if (!lookActive()) return;
+    if (drag && e.pointerId === drag.id) {
+      const dx = e.clientX - drag.x;
+      const dy = e.clientY - drag.y;
+      drag.x = e.clientX;
+      drag.y = e.clientY;
+      drag.moved = Math.max(drag.moved, Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy));
+      if (!drag.dragging && drag.moved >= CLICK_PX) {
+        drag.dragging = true;
+        interaction?.setPointer(null);
+      }
+      if (drag.dragging) {
+        // grab-the-world: the scene follows the cursor (~1:1 at the current fov)
+        const k = THREE.MathUtils.degToRad(look.fov) / Math.max(200, dom.clientHeight || 800);
+        look.tYaw += dx * k;
+        look.tPitch += dy * k;
+        clampLook();
+      }
+      return;
+    }
+    if (e.pointerType === "mouse") interaction?.setPointer(e.clientX, e.clientY);
+  }
+  function endDrag(e, cancelled) {
+    if (!drag || e.pointerId !== drag.id) return;
+    const wasClick = !drag.dragging && drag.moved < CLICK_PX;
+    drag = null;
+    try {
+      dom.releasePointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    if (!lookActive()) return;
+    if (wasClick && !cancelled) interaction?.click(e.clientX, e.clientY);
+    if (e.pointerType === "mouse") interaction?.setPointer(e.clientX, e.clientY);
+  }
+  function onWheel(e) {
+    if (!lookActive()) return;
+    e.preventDefault();
+    look.tFov += Math.sign(e.deltaY) * Math.min(4, Math.abs(e.deltaY) * 0.02);
+    clampLook();
+  }
+  if (dom) {
+    dom.addEventListener("pointerdown", onPointerDown);
+    dom.addEventListener("pointermove", onPointerMove);
+    dom.addEventListener("pointerup", (e) => endDrag(e, false));
+    dom.addEventListener("pointercancel", (e) => endDrag(e, true));
+    dom.addEventListener("pointerleave", () => {
+      if (!drag) interaction?.setPointer(null);
+    });
+    dom.addEventListener("wheel", onWheel, { passive: false });
+  }
+  function tickPointer() {
+    if (!dom) return;
+    const active = lookActive();
+    interaction?.setEnabled(active);
+    if (!active && drag) drag = null;
+    const cur = !active ? "" : drag?.dragging ? "grabbing" : interaction?.hoverKey?.() ? "pointer" : "grab";
+    if (dom.style.cursor !== cur) dom.style.cursor = cur;
   }
 
   function startPhase(p) {
@@ -218,6 +333,7 @@ export function createARView(stage, instruments, manifest, procedure) {
     }
     controls.enabled = false;
     quietControls();
+    if (phase !== "surgeon" && phase !== "hudOut" && phase !== "in") resetLook();
     if (phase === "hudOut") phase = "surgeon";
     else if (phase !== "in" && phase !== "surgeon") startPhase("in");
   }
@@ -245,7 +361,10 @@ export function createARView(stage, instruments, manifest, procedure) {
 
   function surgeonPose(outP, outT) {
     eyePos(outP);
-    outT.copy(LOOK);
+    const yaw = look.baseYaw + look.yaw;
+    const pitch = look.basePitch + look.pitch;
+    const cp = Math.cos(pitch);
+    outT.set(outP.x - Math.sin(yaw) * cp * look.dist, outP.y + Math.sin(pitch) * look.dist, outP.z - Math.cos(yaw) * cp * look.dist);
     if (swayAmp > 0) {
       const t = elapsed;
       outP.x += swayAmp * 0.006 * Math.sin(t * 0.71);
@@ -265,15 +384,16 @@ export function createARView(stage, instruments, manifest, procedure) {
       surgeonPose(tmpP, tmpT);
       tmpP.lerpVectors(from.pos, tmpP, k);
       tmpT.lerpVectors(from.target, tmpT, k);
-      applyCamera(tmpP, tmpT, from.fov + (SURGEON_FOV - from.fov) * k, SURGEON_NEAR);
+      applyCamera(tmpP, tmpT, from.fov + (look.fov - from.fov) * k, SURGEON_NEAR);
       if (phaseT >= FLY_S) {
         phase = "surgeon";
         phaseT = 0;
       }
     } else if (phase === "surgeon" || phase === "hudOut") {
       swayAmp = Math.min(1, swayAmp + dt);
+      smoothLook(dt);
       surgeonPose(tmpP, tmpT);
-      applyCamera(tmpP, tmpT, SURGEON_FOV, SURGEON_NEAR);
+      applyCamera(tmpP, tmpT, look.fov, SURGEON_NEAR);
       if (phase === "hudOut" && hudAlpha <= 0) startPhase("out");
     } else if (phase === "out") {
       const k = ease(Math.min(1, phaseT / FLY_S));
@@ -323,8 +443,9 @@ export function createARView(stage, instruments, manifest, procedure) {
   hud.add(vig.mesh);
 
   let layoutKey = "";
+  let layoutInfo = null; // last computed HUD rects (HUD-plane units, camera space), for add-on panels
   function layout() {
-    const key = `${camera.aspect.toFixed(4)}|${camera.fov.toFixed(3)}`;
+    const key = `${camera.aspect.toFixed(4)}|${camera.fov.toFixed(2)}`;
     if (key === layoutKey) return;
     layoutKey = key;
     const halfH = HUD_D * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
@@ -364,6 +485,18 @@ export function createARView(stage, instruments, manifest, procedure) {
     // chip: top center, above the tray
     const wC = Math.min(0.5 * halfW, 0.7 * halfH);
     place(chipP, wC, wC / chipP.aspect, 0, halfH - m - wC / chipP.aspect / 2);
+    layoutInfo = {
+      key,
+      halfW,
+      halfH,
+      m,
+      gap,
+      d: HUD_D,
+      steps: { cx: -halfW + m + wL / 2, top: halfH - m, w: wL },
+      scan: { cx: xR, cy: top - hS / 2, w: wR, h: hS },
+      diagram: { cx: xR, cy: top - hS - gap - hD / 2, w: wR, h: hD },
+      chip: { cx: 0, cy: halfH - m - wC / chipP.aspect / 2, w: wC, h: wC / chipP.aspect },
+    };
     stepsDirty = true; // re-crop the steps plane to its content after a relayout
   }
 
@@ -613,7 +746,7 @@ export function createARView(stage, instruments, manifest, procedure) {
     ctx.fillStyle = WHITE;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(text, W / 2, H / 2 + 1);
+    ctx.fillText(text, W / 2, H / 2 + 1, tw - 32); // long swap chips squeeze instead of spilling out
     chipP.texture.needsUpdate = true;
   }
 
@@ -693,7 +826,7 @@ export function createARView(stage, instruments, manifest, procedure) {
       mover.visible = arrow.visible = true;
     } else mover.visible = arrow.visible = false;
 
-    const sName = steps[stepIndex]?.instrument;
+    const sName = suggestedOverride === undefined ? steps[stepIndex]?.instrument : suggestedOverride;
     const sMesh = !moving && sName ? instruments?.meshes?.[sName] : null;
     const onTray = sMesh && (instLoc[sName] || "tray") === "tray";
     if (onTray && a > 0) {
@@ -758,7 +891,9 @@ export function createARView(stage, instruments, manifest, procedure) {
     const chip = task
       ? task.action === "return"
         ? `← Returning ${label(task.instrument).toLowerCase()}`
-        : `→ ${label(task.instrument)} incoming`
+        : task.action === "swap" && task.take
+          ? `${label(task.instrument)} incoming · taking ${label(task.take).toLowerCase()}`
+          : `→ ${label(task.instrument)} incoming`
       : "";
     if (chip !== chipKey) {
       chipKey = chip;
@@ -783,6 +918,7 @@ export function createARView(stage, instruments, manifest, procedure) {
     try {
       elapsed += dt;
       tickCamera(dt);
+      tickPointer();
       tickHud(dt);
       tickMarkers(dt);
     } catch (e) {
@@ -795,23 +931,29 @@ export function createARView(stage, instruments, manifest, procedure) {
 
   // ---------------------------------------------------------------- update
   function update(state) {
+    lastState = state;
+    apply(state);
+  }
+
+  function apply(state) {
     try {
       const ar = state?.ar || {};
-      const surgeon = ar.view === "surgeon";
+      const o = override || {};
+      const surgeon = (o.view !== undefined ? o.view : ar.view) === "surgeon";
       if (surgeon !== wantSurgeon) {
         wantSurgeon = surgeon;
         if (surgeon) enterSurgeon();
         else leaveSurgeon();
       }
 
-      const p = ar.panels || {};
+      const p = { ...(ar.panels || {}), ...(o.panels || {}) };
       panelsWanted = {
         steps: p.steps !== false,
         scan: p.scan !== false,
         diagram: p.diagram !== false,
       };
 
-      const raw = Math.round(Number(state?.procedure?.stepIndex));
+      const raw = Math.round(Number(o.stepIndex !== undefined ? o.stepIndex : state?.procedure?.stepIndex));
       const idx = steps.length ? Math.min(steps.length - 1, Math.max(0, Number.isFinite(raw) ? raw : 0)) : 0;
       if (idx !== stepIndex) {
         stepIndex = idx;
@@ -820,7 +962,7 @@ export function createARView(stage, instruments, manifest, procedure) {
       }
 
       const t = state?.robot?.currentTask;
-      task = t && t.instrument ? { action: t.action, instrument: t.instrument } : null;
+      task = t && t.instrument ? { action: t.action, instrument: t.instrument, take: t.take } : null;
 
       const loc = {};
       for (const [k, v] of Object.entries(state?.instruments || {})) loc[k] = v?.location;
@@ -844,5 +986,26 @@ export function createARView(stage, instruments, manifest, procedure) {
     }
   }
 
-  return { update, tick };
+  function setOverride(o) {
+    try {
+      override = o && typeof o === "object" ? { ...o } : null;
+      suggestedOverride = override && "suggested" in override ? override.suggested || null : undefined;
+      tagKey = "";
+      apply(lastState || {});
+    } catch (e) {
+      console.warn("[or] ar setOverride failed", e);
+    }
+  }
+
+  return {
+    update,
+    tick,
+    setOverride,
+    setInteraction: (i) => (interaction = i || null),
+    isSurgeonView: () => phase === "surgeon",
+    getLook: () => ({ phase, yaw: THREE.MathUtils.radToDeg(look.yaw), pitch: THREE.MathUtils.radToDeg(look.basePitch + look.pitch), fov: look.fov }),
+    hud, // camera-parented group; add-on panels go here at z = -layout.d
+    getHudAlpha: () => hudAlpha,
+    getLayout: () => (hud.visible ? layoutInfo : null),
+  };
 }

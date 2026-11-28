@@ -3,7 +3,7 @@
 **Event:** VoiceOS hackathon, **4-hour build**
 **Team:** 5 people
 
-> **4-hour scope cuts (vs. the original 6-hour plan):** one patient only (no `select_patient`), two studies (CT stack + chest X-ray, no MRI), no `pan_image` tool (zoom `region` covers it), no command queue (robot rejects new requests while busy), no Web Speech API fallback (text box + `demo.sh` only), synthetic phantom images only. The **only** stretch goal is the AR scan overlay (section 1, below), started after Checkpoint 2 passes. Confirmation cards have a hard cutoff at 1:45.
+> **4-hour scope cuts (vs. the original 6-hour plan):** one patient only (no `select_patient`), two studies (CT stack + chest X-ray, no MRI), no `pan_image` tool (zoom `region` covers it), a small command queue only (max 3, added later; see 4.2), no Web Speech API fallback (text box + `demo.sh` only), synthetic phantom images only. The **only** stretch goal is the AR scan overlay (section 1, below), started after Checkpoint 2 passes. Confirmation cards have a hard cutoff at 1:45.
 **One-liner:** A surgeon who is scrubbed in can't touch a mouse. VoiceOR lets them speak to a (simulated) robotic scrub assistant that hands over and **tracks every instrument**, and to an imaging assistant that pulls up and manipulates CT scans and X-rays, all hands-free through VoiceOS, with a full audit trail.
 
 **The story we tell:** sterile surgeons can't touch anything, so today they shout to a nurse to scroll a scan or pass an instrument. The bigger problem underneath: an instrument left inside a patient is a "never event." VoiceOR tracks every instrument from tray to surgeon and back, and the log proves the count before closing.
@@ -164,6 +164,7 @@ Other endpoints:
 |---|---|---|
 | `robot.hand_instrument` | `instrument` (enum) | Instrument must be on the tray. Creates a task, robot goes `busy`, the scene animates tray → surgeon, then the instrument's location becomes `surgeon` |
 | `robot.return_instrument` | `instrument` (enum) | Reverse: surgeon → tray |
+| `robot.swap_instrument` | `give`, `take` (enums) | One motion: hands `give` (must be on the tray) to the surgeon, then takes `take` (must be with the surgeon, ≠ `give`) back to the tray. One task `{ action: "swap", instrument: give, take }`; `give` is `moving`, `take` stays `surgeon` until done. Replies "Handing suction and taking back the hemostat." → "Suction is with the surgeon. Hemostat is back on the tray." Stop mid-swap returns `give` to the tray, `take` stays with the surgeon; resume restarts the swap |
 | `robot.count_instruments` | none | **Headline feature.** Returns e.g. "6 of 7 on the tray. Scalpel is with the surgeon." When all 7 are on the tray: "All 7 instruments accounted for." No animation |
 | `robot.stop` | none | Cancels the current task immediately and freezes the arm. Always allowed, never needs confirmation. Also sent by the on-screen STOP button with `source: "manual"` |
 | `robot.reset` | none | All instruments back to the tray, arm to home pose |
@@ -171,7 +172,7 @@ Other endpoints:
 Instrument enum: `scalpel`, `forceps`, `scissors`, `needle_driver`, `hemostat`, `retractor`, `suction`.
 The server also accepts common synonyms and maps them: "clamp" → `hemostat`, "needle holder" → `needle_driver`, "tweezers" → `forceps`.
 
-If the robot is `busy`, new hand/return commands are **rejected** with "Still handing the scalpel, ask again in a moment." (4-hour build: no queue.)
+If the robot is `busy`, new hand/return/swap commands are **queued** (`robot.queue`, max 3): "Queued: hand the clamp after the suction." Each is validated at enqueue time against the projected end state (after the current task and earlier queued jobs), so "suction then clamp" works but "scalpel twice" fails with "The scalpel is already on the way to you." When a task completes (scene or timeout) the next queued job starts as a new task; one that no longer fits is skipped and named in the log. A full queue replies "The queue is full. Ask again in a moment." **Stop clears the queue**, as do `robot.reset` and `system.reset_all`; resume only restarts the stopped task.
 
 **Safety note on stop:** voice "stop" goes through VoiceOS's agent choosing a tool, which can take a second or more. Fine for a demo, not for a real robot. The on-screen STOP button bypasses voice entirely. In the pitch: "In a real operating room, stop would be a local hard keyword or pedal with no AI in the loop. Voice is for convenience, never for safety."
 
@@ -241,14 +242,16 @@ If the robot is `busy`, new hand/return commands are **rejected** with "Still ha
 }
 ```
 - `robot.status`: `idle` | `busy` | `stopped`
-- `robot.currentTask`: `{ "id": "t_12", "action": "hand" | "return", "instrument": "scalpel", "startedAt": 1764343200000 }`
+- `robot.currentTask`: `{ "id": "t_12", "action": "hand" | "return" | "swap", "instrument": "scalpel", "take"?: "hemostat", "startedAt": 1764343200000 }` (`take` only on swaps; `instrument` is the one going to the surgeon)
+- `robot.queue`: up to 3 waiting jobs, `[{ "action": "hand", "instrument": "hemostat" }, { "action": "swap", "instrument": "suction", "take": "hemostat" }]`
+- `robot.stoppedTask` (only while stopped): `{ action, instrument, take? }`, what resume restarts
 - `instrument.location`: `tray` | `moving` | `surgeon`
 - `pan` is in normalized units: -1 to 1 is the full image width/height, 0 is centered.
 - `log` keeps the last 50 entries.
 - `ar.view`: `room` | `surgeon`. `procedure.stepIndex` indexes `shared/procedure.json` `steps` (the server reads the same file for spoken replies; the client imports it for display).
 - The instrument count panel is derived from `instruments` on the client; no extra state needed.
 
-**Robot task lifecycle:** command arrives → server sets the instrument to `moving`, robot to `busy`, broadcasts → scene sees a new `currentTask.id`, plays the animation (~3s), POSTs `/api/robot/complete` → server sets the final location, takes the next item from the queue, broadcasts. **If no web client confirms within 6s, the server completes the task itself**, so the MCP side never hangs when the browser is closed.
+**Robot task lifecycle:** command arrives → server sets the instrument to `moving`, robot to `busy`, broadcasts → scene sees a new `currentTask.id`, plays the animation (~3s), POSTs `/api/robot/complete` → server sets the final location, takes the next item from the queue, broadcasts. **If no web client confirms within 6s (10s for a swap), the server completes the task itself** and starts the next queued job, so the MCP side never hangs when the browser is closed.
 
 ### 4.4 Studies manifest (`web/public/studies/manifest.json`)
 
@@ -292,15 +295,16 @@ No real identifiable patient data, ever.
 ## 5. MCP tools (what VoiceOS sees)
 
 One tool per command in 4.2, named with underscores:
-`hand_instrument`, `return_instrument`, `count_instruments`, `stop_robot`, `reset_robot`, `list_studies`, `open_study`, `change_slice`, `zoom_image`, `set_window`, `reset_view`, `close_study`, `reset_all` (13 tools in the 4-hour build), plus `toggle_ar_overlay` only if the AR stretch goal ships, and `set_view`, `toggle_ar_panel`, `change_step` for the AR glasses stretch (17 tools max).
+`hand_instrument`, `return_instrument`, `swap_instruments`, `count_instruments`, `stop_robot`, `reset_robot`, `list_studies`, `open_study`, `change_slice`, `zoom_image`, `set_window`, `reset_view`, `close_study`, `reset_all` (13 tools in the 4-hour build), plus `toggle_ar_overlay` only if the AR stretch goal ships, and `set_view`, `toggle_ar_panel`, `change_step` for the AR glasses stretch (17 tools max).
 - AR glasses descriptions: `set_view`: *"Switch the operating room view to what the surgeon sees through their AR glasses, or back to the room. Use for 'show me the surgeon's view', 'put on the glasses', 'what does the surgeon see', 'back to the room view'."* `change_step`: *"Move through the surgical procedure steps, or say the current step. Use for 'next step', 'go back a step', 'go to step four', 'what step are we on', 'what's next'."* `toggle_ar_panel`: *"Show or hide a panel in the surgeon's AR glasses: steps (checklist), scan (CT), diagram (anatomy). Use for 'show the anatomy diagram', 'hide the checklist', 'put the scan in my glasses'."*
 
 Rules:
 - **Descriptions matter most.** VoiceOS's agent picks tools from them. Each description says when to use it and gives example phrases, e.g. `open_study`: *"Open a patient's medical image (CT, X-ray, MRI). Use when the surgeon says things like 'pull up the CT', 'show me the chest X-ray from today', 'bring up last week's scan'. If unsure which study, call list_studies first."*
+- `swap_instruments` (`give`, `take`) → `robot.swap_instrument`: *"Hand the surgeon one instrument and take another back in ONE motion. Use for 'hand me the suction and take the hemostat', 'swap the clamp for the scissors', 'trade you the forceps for the suction', 'here, take this hemostat, give me the suction'."* `hand_instrument`/`return_instrument` say that several instruments in one breath means calling them back to back (the robot queues), and that give-and-take in one breath prefers `swap_instruments`.
 - `count_instruments` description should cover "count", "instrument count", "are we missing anything", "is everything back on the tray".
 - Each tool handler is ~5 lines: POST to `/api/command`, return `message` as the text result. Return `isError: true` when `ok` is false.
 - If the bridge server isn't running, return "The OR system isn't running." instead of throwing.
-- **Confirmation:** `hand_instrument`, `return_instrument`, `reset_robot` and `reset_all` should use VoiceOS's confirmation card if the manifest supports it (check docs.voiceos.com; the build guide doesn't document the manifest format). `stop_robot` must **never** require confirmation. If confirmation cards can't be made to work by 2:30, skip them and mention the design in the pitch.
+- **Confirmation:** `hand_instrument`, `return_instrument`, `swap_instruments` (binds both `give` and `take`), `reset_robot` and `reset_all` should use VoiceOS's confirmation card if the manifest supports it (check docs.voiceos.com; the build guide doesn't document the manifest format). `stop_robot` must **never** require confirmation. If confirmation cards can't be made to work by 2:30, skip them and mention the design in the pitch.
 - Register in VoiceOS: **Settings → Integrations → Custom Integrations → Add**, launch command `node /absolute/path/to/voiceor/mcp/index.js`.
 
 ---

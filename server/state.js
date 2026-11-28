@@ -26,7 +26,7 @@ function route(state, type, args, ctx) {
 
 /**
  * Owns the live OR state.
- * `queue` is intentionally absent: a busy arm rejects the next hand or return.
+ * `robot.queue` holds up to 3 hand/return/swap jobs waiting behind the current task.
  */
 export function createStore({ manifest, now = () => new Date(), initial = "clean" }) {
   let state = initial === "fixture" ? structuredClone(fixture) : createCleanState(manifest);
@@ -99,7 +99,7 @@ export function createStore({ manifest, now = () => new Date(), initial = "clean
     },
     complete(taskId, source = "scene") {
       const ctx = context();
-      const result = completeTask(state, taskId);
+      const result = completeTask(state, taskId, ctx);
       return withLog(result, "robot.complete", { taskId }, source, ctx.nowMs);
     },
   };

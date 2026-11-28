@@ -22,13 +22,26 @@ Note on "Reset.": a bare "reset" could go to `reset_robot`, `reset_view` or `res
 ## Finals extras
 | Say | Tool call | Reply |
 |---|---|---|
-| "Hand me the forceps." (while the arm is busy) | `hand_instrument {forceps}` | Still handing the scalpel, ask again in a moment. |
+| "Hand me the forceps." (while the arm is busy) | `hand_instrument {forceps}` | Queued: hand the forceps after the scalpel. |
 | "Show me today's chest X-ray." | `open_study {modality: XR, when: today}` | Opening the chest X-ray from today. |
 | "Return the scalpel." | `return_instrument {scalpel}` | Returning scalpel to the tray. |
 | "Are we missing anything?" | `count_instruments` | All 7 instruments accounted for. |
 
+## Swap (one motion: hand one, take one back)
+| Say | Tool call | Reply |
+|---|---|---|
+| "Hand me the suction and take the hemostat." | `swap_instruments {give: suction, take: hemostat}` | Handing suction and taking back the hemostat. |
+| "Swap the clamp for the scissors." | `swap_instruments {give: scissors, take: hemostat}` | Handing scissors and taking back the hemostat. |
+| "Trade you the forceps for the suction." | `swap_instruments {give: suction, take: forceps}` | Handing suction and taking back the forceps. |
+| "Here, take this hemostat, give me the suction." | `swap_instruments {give: suction, take: hemostat}` | Handing suction and taking back the hemostat. |
+| "I'm done with the scalpel, pass the forceps." | `swap_instruments {give: forceps, take: scalpel}` | Handing forceps and taking back the scalpel. |
+
+When the swap finishes (scene or 10 s fallback): "Suction is with the surgeon. Hemostat is back on the tray."
+
 ## Multi-step to try
 - "Pull up the CT from Tuesday and zoom into the upper right." Expect two calls: `open_study`, then `zoom_image`.
+- "Hand me the suction, then the clamp." Expect two `hand_instrument` calls back to back. Replies: "Handing suction to surgeon." then "Queued: hand the hemostat after the suction." The arm starts the clamp as soon as the suction lands (queue holds 3; STOP clears it).
+- "Hand me the scalpel twice." The second call fails cleanly: "The scalpel is already on the way to you."
 
 ## Synonyms the server and MCP both accept
 clamp → hemostat, needle holder → needle_driver, tweezers / pickups → forceps, knife / blade → scalpel, sucker → suction.

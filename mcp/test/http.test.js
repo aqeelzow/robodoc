@@ -12,7 +12,7 @@ test("streamable HTTP lists tools and calls them", async () => {
   const client = new Client({ name: "t", version: "0" });
   await client.connect(new StreamableHTTPClientTransport(url));
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 15);
+  assert.equal(tools.length, 17);
   const res = await client.callTool({ name: "ping", arguments: {} });
   assert.match(res.content[0].text, /RoboDoc online/);
   await client.close();

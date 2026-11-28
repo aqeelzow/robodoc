@@ -41,6 +41,7 @@ export function createCleanState(manifest) {
       status: "idle",
       pose: "home",
       currentTask: null,
+      queue: [],
     },
     instruments,
     viewer: {
