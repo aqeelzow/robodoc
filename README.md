@@ -18,6 +18,12 @@ The bridge listens on port 3000. Vite listens on port 5173 and proxies `/api` to
 
 Spoken slice numbers are 1-based. `viewer.sliceIndex` is 0-based. The abdomen CT is 36 real slices, so the middle is index 17, spoken as slice 18. The count panel should read locations off `instruments`. A busy arm rejects the next hand or return.
 
+## Instant stop
+
+VoiceOS has to finish hearing the phrase and pick a tool before `robot.stop` arrives, so the arm keeps moving through that wait. The page has a separate ear that never goes through the model.
+
+Before a demo, click **Arm instant stop** and allow the microphone (Chrome). The button turns red and says **Hearing stop**. Saying stop, freeze, or halt posts `POST /api/estop` with an empty body. The bridge cancels the current move, puts the instrument back, and broadcasts `stopped` on the same SSE channel the scene already watches. For the next 5 seconds a spoken hand or return is refused, so a tool call VoiceOS already started cannot restart the arm. The on-screen STOP button, Esc, and the text box still work immediately. Reset clears the hold.
+
 ## Demo without voice
 
 With the bridge running:
