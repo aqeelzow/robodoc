@@ -1,3 +1,4 @@
+import { createReadStream, existsSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -7,18 +8,55 @@ import { loadManifest } from "./studies.js";
 
 const moduleDir = path.dirname(fileURLToPath(import.meta.url));
 export const manifestPath = path.resolve(moduleDir, "../web/public/studies/manifest.json");
+const webRoot = path.resolve(moduleDir, "../web");
+const publicRoot = path.join(webRoot, "public");
+
+const CONTENT_TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".svg": "image/svg+xml",
+};
 
 function send(res, status, body, headers = {}) {
   const payload = JSON.stringify(body);
   res.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "no-store",
-    "access-control-allow-origin": "*",
-    "access-control-allow-methods": "GET, POST, OPTIONS",
-    "access-control-allow-headers": "content-type",
     ...headers,
   });
   res.end(payload);
+}
+
+function inside(root, candidate) {
+  const resolved = path.resolve(candidate);
+  return resolved === root || resolved.startsWith(root + path.sep);
+}
+
+function serveUi(res, pathname) {
+  let filePath;
+  if (pathname === "/" || pathname === "/index.html") {
+    filePath = path.join(webRoot, "index.html");
+  } else {
+    let decoded;
+    try {
+      decoded = decodeURIComponent(pathname);
+    } catch {
+      return false;
+    }
+    filePath = path.resolve(publicRoot, "." + decoded);
+    if (!inside(publicRoot, filePath)) return false;
+  }
+  if (!existsSync(filePath) || !statSync(filePath).isFile()) return false;
+  const type = CONTENT_TYPES[path.extname(filePath).toLowerCase()] ?? "application/octet-stream";
+  res.writeHead(200, { "content-type": type, "cache-control": "no-store" });
+  createReadStream(filePath).pipe(res);
+  return true;
 }
 
 function readBody(req) {
@@ -105,11 +143,7 @@ export function createApp({
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     if (req.method === "OPTIONS") {
-      res.writeHead(204, {
-        "access-control-allow-origin": "*",
-        "access-control-allow-methods": "GET, POST, OPTIONS",
-        "access-control-allow-headers": "content-type",
-      });
+      res.writeHead(204);
       res.end();
       return;
     }
@@ -135,7 +169,6 @@ export function createApp({
           "content-type": "text/event-stream",
           "cache-control": "no-cache, no-transform",
           connection: "keep-alive",
-          "access-control-allow-origin": "*",
           "x-accel-buffering": "no",
         });
         res.write(`event: state\ndata: ${JSON.stringify(store.getState())}\n\n`);
@@ -187,6 +220,7 @@ export function createApp({
         return;
       }
 
+      if (req.method === "GET" && serveUi(res, url.pathname)) return;
       send(res, 404, { ok: false, message: "Not found." });
     } catch (error) {
       const status = error.status ?? 500;
