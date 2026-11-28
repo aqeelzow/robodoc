@@ -3,6 +3,7 @@ import { createStage } from "./scene.js";
 import { createInstruments } from "./instruments.js";
 import { createArm } from "./arm.js";
 import { createOverlay } from "./overlay.js";
+import { createMonitor } from "./monitor.js";
 import { INSTRUMENT_NAMES } from "./constants.js";
 
 // A task whose startedAt is older than this on the first state we ever see was
@@ -53,6 +54,19 @@ export function createOR(containerEl, manifest) {
   } catch (e) {
     console.warn("[or] overlay init failed", e);
   }
+  let monitor = null;
+  try {
+    monitor = createMonitor(stage.scene, manifest);
+  } catch (e) {
+    console.warn("[or] monitor init failed", e);
+  }
+  stage.onFrame((dt) => {
+    try {
+      monitor?.tick(dt);
+    } catch (e) {
+      console.warn("[or] monitor tick failed", e);
+    }
+  });
   stage.onFrame((dt) => {
     try {
       overlay?.tick(dt);
@@ -243,6 +257,11 @@ export function createOR(containerEl, manifest) {
   }
 
   function update(state) {
+    try {
+      monitor?.update(state);
+    } catch (e) {
+      console.warn("[or] monitor update failed", e);
+    }
     try {
       overlay?.update(state); // independent of the robot: runs for every state, stopped/busy included
     } catch (e) {
