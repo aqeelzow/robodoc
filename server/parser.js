@@ -133,7 +133,7 @@ export function parseCommand(text) {
 
   if (
     phrase === "count"
-    || /\bcount instruments\b/.test(phrase)
+    || /\bcount (all )?(the |my |our )?instruments\b/.test(phrase)
     || /\binstrument count\b/.test(phrase)
     || /\bmissing anything\b/.test(phrase)
     || /\baccounted for\b/.test(phrase)
