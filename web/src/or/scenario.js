@@ -132,6 +132,7 @@ export function createScenarioRunner({ stage, arView, vitals, containerEl, manif
   let token = 0;
   let t = 0; // seconds since GO
   let briefT = 0;
+  let briefReady = false; // the brief waits for the Ready button before counting down
   let goFlash = 0;
   let idleT = 0;
   let hintId = null;
@@ -213,9 +214,29 @@ export function createScenarioRunner({ stage, arView, vitals, containerEl, manif
   retry.style.padding = back.style.padding = "8px 16px";
   endBar.append(retry, back);
 
+  const readyBar = el("div", {
+    position: "absolute",
+    left: "50%",
+    bottom: "9%",
+    transform: "translateX(-50%)",
+    zIndex: "20",
+    display: "none",
+  });
+  const readyBtn = button("I'm ready", true);
+  readyBtn.style.font = `800 15px ${UI.font}`;
+  readyBtn.style.padding = "10px 28px";
+  readyBar.append(readyBtn);
+  readyBtn.addEventListener("click", () => {
+    if (phase !== "brief" || briefReady) return;
+    briefReady = true;
+    briefT = BRIEF_S - 3; // straight into the 3-2-1
+    syncDom();
+  });
+
   try {
     containerEl?.appendChild(root);
     containerEl?.appendChild(endBar);
+    containerEl?.appendChild(readyBar);
   } catch (e) {
     console.warn("[or] scenario launcher mount failed", e);
   }
@@ -230,6 +251,7 @@ export function createScenarioRunner({ stage, arView, vitals, containerEl, manif
     toggle.textContent = active ? "Quit scenario" : menuOpen ? "Close" : "Scenarios";
     menu.style.display = !active && menuOpen ? "block" : "none";
     endBar.style.display = phase === "won" || phase === "failed" ? "flex" : "none";
+    readyBar.style.display = phase === "brief" && !briefReady ? "flex" : "none";
     try {
       if (containerEl) containerEl.dataset.scenario = phase === "idle" ? "" : `${sc?.id || ""}:${phase}${endReason ? ":" + endReason : ""}`;
     } catch {
@@ -451,7 +473,8 @@ export function createScenarioRunner({ stage, arView, vitals, containerEl, manif
     if (phase === "setup") return { kind: "info", title: sc.title, big: "", body: "Preparing the room…" };
     if (phase === "brief") {
       const left = BRIEF_S - briefT;
-      return { kind: "info", title: sc.title, big: left <= 3 ? String(Math.max(1, Math.ceil(left))) : "", body: sc.brief, foot: left <= 3 ? "Starting…" : "Read the brief" };
+      if (!briefReady) return { kind: "info", title: sc.title, big: "", body: sc.brief, foot: "Read the brief, then press I'm ready" };
+      return { kind: "info", title: sc.title, big: String(Math.max(1, Math.ceil(left))), body: sc.brief, foot: "Starting…" };
     }
     if (phase === "running" && goFlash > 0) return { kind: "info", title: "", big: "GO", body: "" };
     if (phase === "won") {
@@ -855,6 +878,7 @@ export function createScenarioRunner({ stage, arView, vitals, containerEl, manif
       ctx = { t: 0, logMark: 0, done: {}, doneAt: {}, acted: {}, gaze: {}, mem: {}, isCT };
       t = 0;
       briefT = 0;
+      briefReady = false;
       goFlash = 0;
       idleT = 0;
       hintId = null;
@@ -958,8 +982,8 @@ export function createScenarioRunner({ stage, arView, vitals, containerEl, manif
     try {
       dt = Math.min(Math.max(Number(dt) || 0, 0), 0.25);
       if (phase === "brief") {
-        briefT += dt;
-        if (briefT >= BRIEF_S) go();
+        if (briefReady) briefT += dt;
+        if (briefReady && briefT >= BRIEF_S) go();
       } else if (phase === "won" || phase === "failed") {
         tickGaze(dt);
         evaluate(lastState);
