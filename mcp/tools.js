@@ -52,13 +52,22 @@ const instrumentArg = {
     "'knife' or 'blade' = scalpel, 'sucker' = suction.",
 };
 
-const instrumentSelect = {
-  type: "select",
-  bind: "{{instrument}}",
-  label: "Instrument",
-  required: true,
-  options: INSTRUMENTS.map((value) => ({ label: INSTRUMENT_LABELS[value], value })),
-};
+function select(bind, label) {
+  return {
+    type: "select",
+    bind: `{{${bind}}}`,
+    label,
+    required: true,
+    options: INSTRUMENTS.map((value) => ({ label: INSTRUMENT_LABELS[value], value })),
+  };
+}
+
+const instrumentSelect = select("instrument", "Instrument");
+
+const MANY_IN_ONE_BREATH =
+  "If the surgeon asks for several instruments in one breath, call this tool once per instrument, " +
+  "back to back: the robot queues them and does them in order. " +
+  "If the surgeon asks for one instrument AND gives one back in the same breath, use swap_instruments instead.";
 
 function card(title, children, confirmLabel, color = "accent") {
   return {
@@ -105,7 +114,7 @@ export const TOOLS = [
       "Have the robotic scrub assistant pick a surgical instrument off the tray and hand it to the surgeon. " +
       "Use when the surgeon asks for an instrument: 'hand me the scalpel', 'scalpel please', 'give me the forceps', " +
       "'I need the clamp', 'pass the needle holder', 'can I get suction'. Only one instrument per call. " +
-      "To ask what is on the tray, use count_instruments instead.",
+      MANY_IN_ONE_BREATH + " To ask what is on the tray, use count_instruments instead.",
     inputSchema: {
       type: "object",
       properties: { instrument: instrumentArg },
@@ -128,7 +137,7 @@ export const TOOLS = [
     description:
       "Have the robot take an instrument back from the surgeon and put it back on the tray. " +
       "Use for 'take the scalpel back', 'return the forceps', 'I'm done with the clamp', " +
-      "'put the scissors back', 'back on the tray'. Only one instrument per call.",
+      "'put the scissors back', 'back on the tray'. Only one instrument per call. " + MANY_IN_ONE_BREATH,
     inputSchema: {
       type: "object",
       properties: { instrument: instrumentArg },
@@ -142,6 +151,38 @@ export const TOOLS = [
         instrumentSelect,
       ],
       "Return it",
+    ),
+  },
+  {
+    name: "swap_instruments",
+    title: "Swap instruments",
+    command: "robot.swap_instrument",
+    description:
+      "Hand the surgeon one instrument and take another back from them in ONE robot motion: the arm brings the new " +
+      "instrument, then takes the old one back to the tray. Use whenever the surgeon asks for an instrument and gives " +
+      "one back in the same breath: 'hand me the suction and take the hemostat' (give suction, take hemostat), " +
+      "'swap the clamp for the scissors' (give scissors, take clamp), 'trade you the forceps for the suction' " +
+      "(give suction, take forceps), 'here, take this hemostat, give me the suction' (give suction, take hemostat), " +
+      "'I'm done with the scalpel, pass the forceps' (give forceps, take scalpel). Prefer this over calling " +
+      "hand_instrument and return_instrument separately. give = the instrument going TO the surgeon (must be on the tray); " +
+      "take = the instrument coming BACK from the surgeon.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        give: { ...instrumentArg, description: "The instrument to hand TO the surgeon (from the tray). " + instrumentArg.description },
+        take: { ...instrumentArg, description: "The instrument to take BACK from the surgeon to the tray. " + instrumentArg.description },
+      },
+      required: ["give", "take"],
+      additionalProperties: false,
+    },
+    confirmation: card(
+      "Swap instruments",
+      [
+        { type: "text", text: "In one motion the robot arm hands over the first instrument and takes the second back to the tray.", variant: "body", color: "muted" },
+        select("give", "Hand to surgeon"),
+        select("take", "Take back"),
+      ],
+      "Swap them",
     ),
   },
   {
@@ -164,6 +205,21 @@ export const TOOLS = [
       "Use for 'stop', 'stop!', 'stop the robot', 'freeze', 'halt', 'hold it', 'wait'. " +
       "Call this right away with no questions whenever the surgeon says stop.",
     inputSchema: NO_ARGS,
+  },
+  {
+    name: "resume_robot",
+    title: "Resume robot",
+    command: "robot.resume",
+    description:
+      "Unfreeze the robot arm after a stop and continue the task it was doing when it was stopped, if any. " +
+      "Use for 'resume', 'continue', 'carry on', 'go ahead', 'unfreeze the robot', 'okay, keep going'. " +
+      "Only use after the arm was stopped.",
+    inputSchema: NO_ARGS,
+    confirmation: card(
+      "Resume the robot arm",
+      [{ type: "text", text: "The arm will start moving again and finish the task it was doing when it was stopped.", variant: "body", color: "muted" }],
+      "Resume",
+    ),
   },
   {
     name: "reset_robot",

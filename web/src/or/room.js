@@ -313,7 +313,8 @@ function buildAnesthesiaCart(scene, x, z, yaw) {
   mon.position.set(0.1, 1.3, -0.05);
   mon.rotation.x = -0.1;
   add(mon, rbox(0.4, 0.28, 0.05, 0.02), white, 0, 0, 0);
-  add(mon, new THREE.PlaneGeometry(0.34, 0.22), mat(0x0f2a30, { emissive: 0x2fd6b8, emissiveIntensity: 0.55, roughness: 0.3 }), 0, 0, 0.027, false);
+  const screen = add(mon, new THREE.PlaneGeometry(0.36, 0.18), mat(0x0f2a30, { emissive: 0x2fd6b8, emissiveIntensity: 0.55, roughness: 0.3 }), 0, 0, 0.027, false);
+  screen.name = "anesthesiaScreen"; // vitals.js finds it by name
   g.add(mon);
   // canister + tubing
   add(g, cyl(0.06, 0.28, 16), glassMat(), 0.32, 0.5, 0.05, false);
@@ -334,7 +335,7 @@ function buildAnesthesiaCart(scene, x, z, yaw) {
 // white chassis, column and base on casters.
 export function buildTableFurniture(parent) {
   const white = mat(PALETTE.white, { roughness: 0.4 });
-  const pad = mat(PALETTE.mint, { roughness: 0.65 });
+  const pad = mat(0x5db7b0, { roughness: 0.65 }); // deeper than PALETTE.mint so blue drapes and skin stand out
   const L = TABLE.length, W = TABLE.width, cx = TABLE.center.x, cz = TABLE.center.z;
   const padT = 0.08;
   const lens = [0.64, 0.7, 0.64];
