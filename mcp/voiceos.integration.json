@@ -378,19 +378,9 @@
       }
     },
     {
-      "name": "stop_robot",
-      "title": "Stop robot",
-      "description": "Immediately stop and freeze the robot arm, cancelling whatever it is doing. Use for 'stop', 'stop!', 'stop the robot', 'freeze', 'halt', 'hold it', 'wait'. Call this right away with no questions whenever the surgeon says stop.",
-      "inputSchema": {
-        "type": "object",
-        "properties": {},
-        "additionalProperties": false
-      }
-    },
-    {
       "name": "resume_robot",
       "title": "Resume robot",
-      "description": "Unfreeze the robot arm after a stop and continue the task it was doing when it was stopped, if any. Use for 'resume', 'continue', 'carry on', 'go ahead', 'unfreeze the robot', 'okay, keep going'. Only use after the arm was stopped.",
+      "description": "Unfreeze the robot arm after someone pressed the STOP button, and continue the task it was doing, if any. Use for 'resume', 'continue', 'carry on', 'go ahead', 'unfreeze the robot', 'okay, keep going'. Only use after the arm was stopped.",
       "inputSchema": {
         "type": "object",
         "properties": {},
@@ -431,7 +421,7 @@
     {
       "name": "reset_robot",
       "title": "Reset robot",
-      "description": "Reset the robot only: send every instrument back to the tray and the arm to its home position. Use for 'reset', 'reset the robot', 'reset the arm', 'arm home', 'unfreeze', 'resume' after a stop. Does not touch the imaging viewer. For resetting the whole demo use reset_all.",
+      "description": "Reset the robot only: send every instrument back to the tray and the arm to its home position. Use for 'reset the robot', 'reset the arm', 'arm home', 'put everything back on the tray'. Does not touch the imaging viewer. For resetting the whole demo use reset_all.",
       "inputSchema": {
         "type": "object",
         "properties": {},

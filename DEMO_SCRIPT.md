@@ -31,7 +31,7 @@ Voice lines marked ⚠ must be swapped for Person 1's tested phrases from `PHRAS
 | 0:50 | Viewer | ⚠ "Switch to soft tissue window." | `soft tissue` |
 | 0:55 | 3D OR | *(only if the AR overlay works)* ⚠ "Show the overlay." then "Go forward ten slices." | skip |
 | 1:05 | 3D OR | ⚠ "Hand me the scalpel." Approve the confirmation card. Speaker points at the count: "6 of 7 on the tray." | `hand scalpel` |
-| 1:20 | 3D OR | ⚠ "Stop!" Arm freezes. Speaker points at the red STOP button: "In a real OR, stop never goes through AI. It's a button or a pedal." Then ⚠ "Reset." | driver presses STOP |
+| 1:20 | 3D OR | Driver presses the red **STOP** button (or Ctrl+Alt) while the arm moves. Speaker: "Stop never goes through AI. It's a button or a pedal, so voice stop is switched off." Then ⚠ "Reset the robot." | driver presses STOP |
 | 1:35 | Count + log | ⚠ "Count instruments." App answers out loud. Speaker points at the audit log: "Every command, who gave it and what happened." | `count` |
 | 1:45 | Future slide | Speaker: "The robot here is a digital twin. The same tools can drive a real arm, the hospital's imaging system and AR headsets. RoboDoc counts every instrument, every time." | |
 | 2:00 | | Stop talking. Take questions. Driver presses **Reset all**. | |
@@ -46,7 +46,7 @@ Voice lines marked ⚠ must be swapped for Person 1's tested phrases from `PHRAS
 | Question | Answer |
 |---|---|
 | Doesn't this already exist? | Pieces do: nurses, gesture cameras, fixed voice menus, navigation and AR systems. RoboDoc puts imaging, instruments and the count behind one natural-language voice layer on standard MCP tools. |
-| Is voice stop safe? | No, and we say so. Voice is for convenience; stop is a button here and would be a pedal or local keyword in a real OR. |
+| Is voice stop safe? | No, so we turned it off. Saying "stop" does nothing; stop is the STOP button or Ctrl+Alt here, and would be a pedal in a real OR. |
 | What if it mishears? | A confirmation card before any robot motion, synonyms like "clamp" for hemostat, and the log shows exactly what it understood. |
 | Why VoiceOS? | It turns natural speech into the right tool call with the right details, speaks results back, and gives us confirmation cards for free. |
 | Where's the statistic from? | Canadian Institute for Health Information, 2016 to 2018, reported by CBC and Global News in 2019. Links in `PITCH_NOTES.md`. |

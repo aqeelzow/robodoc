@@ -1029,7 +1029,7 @@ export function createScenarioRunner({ stage, arView, vitals, containerEl, manif
   syncDom();
   // How much slower the arm should move right now (1 = normal).
   function armTimeScale() {
-    // Only the scripted wrong-instrument hand is slowed; once the arm is stopped, normal speed again.
+    // A scenario can slow the arm (armSlowdown); once the arm is stopped, normal speed again.
     if (!sc || !(phase === "brief" || phase === "running") || ctx?.done?.stop) return 1;
     return sc.armSlowdown || 1;
   }
