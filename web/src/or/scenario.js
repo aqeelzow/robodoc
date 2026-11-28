@@ -791,5 +791,10 @@ export function createScenarioRunner({ stage, arView, vitals, containerEl, manif
   }
 
   syncDom();
-  return { update, tick, start, stop };
+  // How much slower the arm should move right now (1 = normal).
+  function armTimeScale() {
+    return sc && (phase === "brief" || phase === "running") ? sc.armSlowdown || 1 : 1;
+  }
+
+  return { update, tick, start, stop, armTimeScale };
 }

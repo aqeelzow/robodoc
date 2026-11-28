@@ -216,6 +216,7 @@ export function createOR(containerEl, manifest) {
     };
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
+    const k = scenarios?.armTimeScale?.() ?? 1; // scenario mode can slow the arm down
     run = { id: task.id, name };
     needsHome = false;
     try {
@@ -223,51 +224,51 @@ export function createOR(containerEl, manifest) {
       instruments.setHighlight(name, true);
       stage.handoffMarker?.setActive?.(true);
       focus("tray");
-      arm.setGrip(false, 150); // fire and forget; its promise swallows cancellation
+      arm.setGrip(false, 150 * k); // fire and forget; its promise swallows cancellation
 
       if (task.action === "hand") {
         if (held && held !== name) placeNow(held, "tray", slotOf(state, held));
         if (placed[name] !== locKey("tray", slot)) placeNow(name, "tray", slot);
-        await arm.tweenTo(above, 650);
+        await arm.tweenTo(above, 650 * k);
         check();
-        await arm.tweenTo(gripPose, 350);
+        await arm.tweenTo(gripPose, 350 * k);
         check();
-        await arm.setGrip(true, 180);
+        await arm.setGrip(true, 180 * k);
         check();
         grab(name);
-        await wait(150);
+        await wait(150 * k);
         check();
-        await arm.tweenTo(above, 330);
+        await arm.tweenTo(above, 330 * k);
         check();
-        await arm.tweenTo("handoff", 800);
+        await arm.tweenTo("handoff", 800 * k);
         check();
-        await arm.setGrip(false, 180);
+        await arm.setGrip(false, 180 * k);
         check();
         placeNow(name, "surgeon", slot);
       } else {
         if (held && held !== name) placeNow(held, "tray", slotOf(state, held));
         if (placed[name] !== "surgeon" && held !== name) placeNow(name, "surgeon", slot);
-        await arm.tweenTo("handoff", 750);
+        await arm.tweenTo("handoff", 750 * k);
         check();
-        await arm.setGrip(true, 180);
+        await arm.setGrip(true, 180 * k);
         check();
         grab(name);
-        await wait(120);
+        await wait(120 * k);
         check();
-        await arm.tweenTo(above, 750);
+        await arm.tweenTo(above, 750 * k);
         check();
-        await arm.tweenTo(gripPose, 330);
+        await arm.tweenTo(gripPose, 330 * k);
         check();
-        await arm.setGrip(false, 160);
+        await arm.setGrip(false, 160 * k);
         check();
         placeNow(name, "tray", slot);
-        await arm.tweenTo("home", 600);
+        await arm.tweenTo("home", 600 * k);
         check();
       }
 
       endTaskVisuals(name);
       run = null;
-      if (task.action === "hand") arm.tweenTo("home", 700); // tidy up; next task cancels it if needed
+      if (task.action === "hand") arm.tweenTo("home", 700 * k); // tidy up; next task cancels it if needed
       postComplete(task.id);
     } catch (e) {
       if (e?.cancelled) return; // stop/reset/new state took over

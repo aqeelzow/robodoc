@@ -108,6 +108,8 @@ export const SCENARIOS = [
     step: 4,
     setup: [],
     onGo: [{ type: "robot.hand_instrument", args: { instrument: "scalpel" } }],
+    // Slow the arm so a spoken "stop" (VoiceOS takes ~1-2s) can still win; 2.6s x 1.9 ≈ 4.9s stays under the server's 6s auto-complete.
+    armSlowdown: 1.9,
     timeLimitSec: 20,
     objectives: [
       {
@@ -137,7 +139,7 @@ export const SCENARIOS = [
       if (scalpel !== "moving" && ctx.t > 0.5) return null;
       return {
         title: "WRONG INSTRUMENT: SCALPEL",
-        big: `${Math.max(0, HAND_ARRIVAL_S - ctx.t).toFixed(1)}s`,
+        big: `${Math.max(0, HAND_ARRIVAL_S * 1.9 - ctx.t).toFixed(1)}s`,
         sub: "STOP button · Esc · say 'stop'",
       };
     },
