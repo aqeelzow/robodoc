@@ -97,7 +97,11 @@ export function createViewer(containerEl, manifest) {
   root.addEventListener("fullscreenchange", () => {
     expand.textContent = document.fullscreenElement === root ? "Exit full screen" : "Full screen";
   });
-  root.append(list, panel, status, resize);
+  const regions = element("div", "p4-regions");
+  regions.setAttribute("role", "group");
+  regions.setAttribute("aria-label", "Body regions");
+  regions.hidden = true;
+  root.append(list, panel, status, regions, resize);
   new ResizeObserver(reportHeight).observe(root);
   containerEl.append(root);
 
@@ -266,6 +270,16 @@ export function createViewer(containerEl, manifest) {
     panel.hidden = !study;
 
     if (studyChanged) {
+      regions.replaceChildren();
+      for (const region of study?.regions ?? []) {
+        if (!region.label || !Number.isInteger(region.index) ||
+            region.index < 0 || region.index >= study.slices.length) continue;
+        const control = button(region.label, "imaging.slice", { index: region.index });
+        control.dataset.index = region.index;
+        regions.append(control);
+      }
+      regions.hidden = !regions.childElementCount;
+      root.classList.toggle("p4-has-regions", !regions.hidden);
       cancelAnimationFrame(frame);
       frame = undefined;
       images = undefined;
@@ -278,6 +292,16 @@ export function createViewer(containerEl, manifest) {
     }
 
     const { zoom, pan, sliceIndex, window: preset } = state.viewer;
+    let activeRegion;
+    for (const control of regions.children) {
+      const index = Number(control.dataset.index);
+      if (index <= sliceIndex && (!activeRegion || index > Number(activeRegion.dataset.index))) {
+        activeRegion = control;
+      }
+    }
+    for (const control of regions.children) {
+      control.setAttribute("aria-pressed", String(control === activeRegion));
+    }
     const target = { zoom, x: pan.x, y: pan.y };
     if (studyChanged) {
       displayed = target;
