@@ -206,7 +206,9 @@ function stop(state) {
   const next = structuredClone(state);
   const task = next.robot.currentTask;
   const hadQueue = queueOf(next).length > 0;
+  // "stopped" lets the UI offer RESUME, but it does not lock the arm: a new hand/return/swap still runs.
   next.robot.status = "stopped";
+  next.robot.pose = "home";
   next.robot.currentTask = null;
   next.robot.queue = []; // safety: a stop never leaves work waiting to start on its own
   const queueNote = hadQueue ? " Queue cleared." : "";

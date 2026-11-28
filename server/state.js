@@ -33,6 +33,8 @@ export function createStore({ manifest, now = () => new Date(), initial = "clean
   let logSeq = maxNumericId(state.log, "l_");
   let taskSeq = maxNumericId(state.robot.currentTask ? [state.robot.currentTask] : [], "t_");
 
+  const SOURCES = new Set(["voice", "manual", "scene", "timeout", "estop"]);
+
   function context() {
     const nowDate = now();
     return {
@@ -86,7 +88,7 @@ export function createStore({ manifest, now = () => new Date(), initial = "clean
     dispatch(command = {}) {
       const type = command.type;
       const args = command.args ?? {};
-      const source = command.source === "voice" ? "voice" : command.source === "scene" || command.source === "timeout" ? command.source : "manual";
+      const source = SOURCES.has(command.source) ? command.source : "manual";
       const ctx = context();
       const result = route(state, type, args, ctx);
       return withLog(result, type, args, source, ctx.nowMs);

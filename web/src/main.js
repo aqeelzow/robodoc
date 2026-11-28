@@ -4,6 +4,7 @@
 
 import fixture from "../../shared/fixtures/state.json";
 import { createOR } from "./or/index.js";
+import { noteEstopRobot, startEstopListener } from "./estop.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -38,6 +39,13 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
+function sourceIcon(source) {
+  if (source === "voice") return "🎙";
+  if (source === "estop") return "🛑";
+  if (source === "scene") return "🤖";
+  return "⌨";
+}
+
 function describe(entry) {
   const a = entry.args || {};
   const label = {
@@ -53,7 +61,6 @@ function describe(entry) {
   return label || entry.type.replace(/^[a-z]+\./, "").replaceAll("_", " ");
 }
 
-const sourceIcon = (s) => (s === "voice" ? "🎙" : s === "scene" ? "🤖" : "⌨");
 const sourceName = (s) => (s === "voice" ? "voice" : s === "scene" ? "scene" : "manual");
 
 function showReply(source, text, ok) {
@@ -76,6 +83,7 @@ function taskText(task) {
 
 function render(state) {
   const status = state.robot?.status || "idle";
+  noteEstopRobot(status);
   const task = state.robot?.currentTask;
   const pill = $("robot-status");
   pill.className = `pill ${status}`;
@@ -139,8 +147,17 @@ async function init() {
     .then((s) => { if (s && !gotLiveState) { setConn(true); render(s); } })
     .catch(() => {});
 
-  $("btn-stop").addEventListener("click", () => sendCommand(robotStopped ? "robot.resume" : "robot.stop"));
-  window.addEventListener("keydown", (e) => { if (e.key === "Escape") sendCommand("robot.stop"); });
+  // Hard STOP: button and Esc key. Never goes through voice.
+  // Ctrl+Alt is VoiceOS's talk key. While the arm is moving, that key retracts
+  // immediately. "Arm instant stop" also hears the word "stop" on this machine.
+  startEstopListener();
+  const hardStop = () => {
+    window.dispatchEvent(new CustomEvent("robodoc-estop"));
+    sendCommand("robot.stop");
+  };
+  // One button: STOP while the arm can move, RESUME once it's stopped.
+  $("btn-stop").addEventListener("click", () => (robotStopped ? sendCommand("robot.resume") : hardStop()));
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape") hardStop(); });
 
   $("cmd").addEventListener("submit", async (e) => {
     e.preventDefault();

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import test from "node:test";
 import { COMMAND, NO_STUDY_MESSAGE, UNKNOWN_MESSAGE } from "../../shared/commands.js";
+import { isEstopPhrase, pushToTalkCancelsNow } from "../../shared/estop.js";
 import fixture from "../../shared/fixtures/state.json" with { type: "json" };
 import { createApp, manifestPath } from "../index.js";
 import { parseCommand } from "../parser.js";
@@ -122,6 +123,7 @@ test("stop puts a moving instrument back and reset clears a stopped arm", () => 
   assert.equal(stopped.ok, true);
   assert.match(stopped.message, /Stopped\. The forceps are back on the tray\./);
   assert.equal(stopped.state.robot.status, "stopped");
+  assert.equal(stopped.state.robot.pose, "home");
   assert.equal(stopped.state.instruments.forceps.location, "tray");
   assert.equal(stopped.state.robot.currentTask, null);
 
@@ -159,6 +161,83 @@ test("resume restarts the task a stop interrupted", () => {
   assert.equal(idle.state.robot.status, "idle");
   assert.equal(parseCommand("resume")?.type, COMMAND.RESUME);
   assert.equal(parseCommand("continue the robot")?.type, COMMAND.RESUME);
+});
+
+test("ctrl+alt cancels a handoff only while the arm is already moving", () => {
+  assert.equal(pushToTalkCancelsNow("busy"), true);
+  assert.equal(pushToTalkCancelsNow("idle"), false);
+  assert.equal(pushToTalkCancelsNow("stopped"), false);
+});
+
+test("after estop the next spoken instrument still hands", () => {
+  assert.equal(isEstopPhrase("Stop!"), true);
+  assert.equal(isEstopPhrase("please freeze the arm"), true);
+  assert.equal(isEstopPhrase("halt"), true);
+  assert.equal(isEstopPhrase("nonstop"), false);
+  assert.equal(isEstopPhrase("hand me the scalpel"), false);
+  assert.deepEqual(parseCommand("please stop right now"), { type: COMMAND.STOP, args: {} });
+
+  const subject = store();
+  dispatch(subject, COMMAND.HAND_INSTRUMENT, { instrument: "scalpel" });
+  const stopped = dispatch(subject, COMMAND.STOP, {}, "estop");
+  assert.equal(stopped.state.robot.status, "stopped"); // stopped (RESUME offered) but not locked
+  assert.equal(stopped.state.robot.pose, "home");
+  assert.equal(stopped.state.instruments.scalpel.location, "tray");
+  assert.equal(stopped.state.robot.currentTask, null);
+
+  const next = dispatch(subject, COMMAND.HAND_INSTRUMENT, { instrument: "suction" }, "voice");
+  assert.equal(next.ok, true);
+  assert.equal(next.message, "Handing suction to surgeon.");
+  assert.equal(next.state.robot.status, "busy");
+  assert.equal(next.state.instruments.suction.location, "moving");
+  assert.equal(next.state.instruments.scalpel.location, "tray");
+});
+
+test("POST /api/estop cancels a handoff without a request body", async () => {
+  const server = createApp({ manifest, timeoutMs: 5000, now: NOW, quiet: true });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const events = await fetch(`${base}/api/events`);
+    const reader = events.body.getReader();
+    await reader.read();
+
+    await fetch(`${base}/api/text`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text: "Hand me the scalpel." }),
+    });
+    await reader.read();
+
+    const started = Date.now();
+    const stopped = await fetch(`${base}/api/estop`, { method: "POST" }).then((response) => response.json());
+    const elapsed = Date.now() - started;
+    assert.equal(stopped.ok, true);
+    assert.match(stopped.message, /Stopped\. The scalpel is back on the tray\./);
+    assert.equal(stopped.state.robot.status, "stopped"); // stopped (RESUME offered) but not locked
+    assert.equal(stopped.state.robot.pose, "home");
+    assert.equal(stopped.state.instruments.scalpel.location, "tray");
+    assert.equal(stopped.state.robot.currentTask, null);
+    assert.ok(elapsed < 500, `estop took ${elapsed}ms`);
+
+    const pushed = new TextDecoder().decode((await reader.read()).value);
+    assert.match(pushed, /"status":"stopped"/);
+    assert.match(pushed, /"source":"estop"/);
+    await reader.cancel();
+
+    const next = await fetch(`${base}/api/command`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ type: COMMAND.HAND_INSTRUMENT, args: { instrument: "suction" }, source: "voice" }),
+    }).then((response) => response.json());
+    assert.equal(next.ok, true);
+    assert.equal(next.message, "Handing suction to surgeon.");
+    assert.equal(next.state.robot.status, "busy");
+    assert.equal(next.state.instruments.suction.location, "moving");
+  } finally {
+    server.close();
+    await once(server, "close");
+  }
 });
 
 test("return is the mirror of hand", () => {

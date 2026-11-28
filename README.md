@@ -18,6 +18,17 @@ The bridge listens on port 3000. Vite listens on port 5173 and proxies `/api` to
 
 Spoken slice numbers are 1-based. `viewer.sliceIndex` is 0-based. The abdomen CT is 36 real slices, so the middle is index 17, spoken as slice 18. The count panel should read locations off `instruments`. A busy arm rejects the next hand or return.
 
+## Instant stop
+
+VoiceOS does not call `robot.stop` until its model has finished the utterance, so "give me the scalpel" can still start, or keep going, after the surgeon has already said stop.
+
+Two shortcuts run on this machine and do not wait for that:
+
+- **Ctrl+Alt while the arm is moving.** That is the VoiceOS talk key. The arm drops the instrument back on its tray slot and returns home on the keypress. It does not finish the handoff. The arm is then idle and the next spoken request, such as "give me the suction", runs normally.
+- **The word "stop", heard locally.** Before the demo, click **Arm instant stop** and allow the microphone. The button turns red and says **Hearing stop**. A small on-device model posts `POST /api/estop` as soon as it hears "stop", including before the arm has started.
+
+The RoboDoc tab has to be focused for Ctrl+Alt to reach the page. The on-screen STOP button and Esc do the same retract.
+
 ## Demo without voice
 
 With the bridge running:

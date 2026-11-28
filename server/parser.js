@@ -1,4 +1,5 @@
 import { COMMAND, INSTRUMENT_ALIASES, findInstrument, normalizePhrase } from "../shared/commands.js";
+import { isEstopPhrase } from "../shared/estop.js";
 
 const NUMBER_WORDS = {
   one: 1,
@@ -114,7 +115,7 @@ export function parseCommand(text) {
   if (/^(resume|continue|carry on|unfreeze)( the)?( robot| arm)?$/.test(phrase)) {
     return { type: COMMAND.RESUME, args: {} };
   }
-  if (/^(stop|freeze|halt)$/.test(phrase) || /^(stop|freeze|halt)( the)?( robot| arm)?$/.test(phrase)) {
+  if (isEstopPhrase(phrase)) {
     return { type: COMMAND.STOP, args: {} };
   }
 

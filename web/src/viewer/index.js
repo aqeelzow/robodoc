@@ -46,7 +46,9 @@ export function createViewer(containerEl, manifest) {
   const toolbar = element("div", "p4-toolbar");
   const status = element("div", "p4-status");
   status.setAttribute("role", "status");
-  panel.append(canvas, ...hud, position, toolbar);
+  const viewport = element("div", "p4-viewport");
+  viewport.append(canvas, ...hud, position);
+  panel.append(viewport, toolbar);
   const resize = element("div", "p4-resize");
   resize.tabIndex = 0;
   resize.setAttribute("role", "separator");
@@ -199,31 +201,52 @@ export function createViewer(containerEl, manifest) {
 
   function showList() {
     list.replaceChildren(element("h2", "", "Imaging studies"));
+    const cards = element("div", "p4-cards");
+    list.append(cards);
     const studies = manifest.studies.filter(study => !patientId || study.patientId === patientId);
-    if (!studies.length) list.append(element("p", "", "No studies for this case."));
+    if (!studies.length) cards.append(element("p", "", "No studies for this case."));
     for (const study of studies) {
       const card = element("article", "p4-card");
-      card.append(
+      const thumbnail = element("img", "p4-thumbnail");
+      thumbnail.alt = "";
+      thumbnail.loading = "lazy";
+      if (study.slices.length) {
+        thumbnail.src = STUDIES_URL + study.slices[Math.floor(study.slices.length / 2)];
+      }
+      const details = element("div", "p4-card-details");
+      const frameCount = study.slices.length;
+      details.append(
+        element("span", "p4-card-meta", `${study.modality} · ${study.bodyPart}`),
         element("strong", "", study.description),
-        element("span", "", `${study.modality} · ${study.bodyPart} · ${study.date}`),
-        button("Open", "imaging.open_study", { studyId: study.id }),
+        element("span", "p4-card-meta", `${frameCount} ${frameCount === 1 ? "image" : "slices"} · ${study.date}`),
       );
-      list.append(card);
+      const open = button("Open", "imaging.open_study", { studyId: study.id });
+      open.setAttribute("aria-label", `Open ${study.description}`);
+      card.append(thumbnail, details, open);
+      cards.append(card);
     }
   }
 
   function showStudy(study) {
     status.textContent = "Loading study…";
     status.classList.add("p4-loading");
-    toolbar.replaceChildren(
-      button("−", "imaging.zoom", { action: "out" }),
-      button("+", "imaging.zoom", { action: "in" }),
-      ...Object.keys(study.windows).map(preset =>
-        button(presetLabel(preset), "imaging.window", { preset })),
-      button("Reset", "imaging.reset_view"),
-      button("Close", "imaging.close"),
-      expand,
-    );
+    const zoomOut = button("−", "imaging.zoom", { action: "out" });
+    const zoomIn = button("+", "imaging.zoom", { action: "in" });
+    zoomOut.setAttribute("aria-label", "Zoom out");
+    zoomIn.setAttribute("aria-label", "Zoom in");
+    const zoomControls = element("div", "p4-tools p4-zoom-tools");
+    zoomControls.append(zoomOut, zoomIn);
+    const presets = element("div", "p4-tools p4-presets");
+    presets.setAttribute("role", "group");
+    presets.setAttribute("aria-label", "Window presets");
+    for (const preset of Object.keys(study.windows)) {
+      const control = button(presetLabel(preset), "imaging.window", { preset });
+      control.dataset.preset = preset;
+      presets.append(control);
+    }
+    const actions = element("div", "p4-tools p4-actions");
+    actions.append(button("Reset", "imaging.reset_view"), expand, button("Close", "imaging.close"));
+    toolbar.replaceChildren(zoomControls, presets, actions);
     if (!cache.has(study.id)) {
       const pending = Promise.all(study.slices.map(loadImage)).catch(error => {
         cache.delete(study.id);
@@ -258,7 +281,7 @@ export function createViewer(containerEl, manifest) {
     }
   }, { passive: false });
 
-  new ResizeObserver(paint).observe(panel);
+  new ResizeObserver(paint).observe(viewport);
 
   function update(nextState) {
     const previous = state?.viewer;
@@ -317,9 +340,12 @@ export function createViewer(containerEl, manifest) {
       node.textContent = labels[index];
       if (!studyChanged && index >= 2) {
         node.getAnimations().forEach(effect => effect.cancel());
-        node.animate([{ color: "#ffd76a" }, { color: "#e5e7eb" }], 450);
+        node.animate([{ color: "#7edaca" }, { color: "#e6eef5" }], 450);
       }
     });
+    for (const control of toolbar.querySelectorAll("[data-preset]")) {
+      control.setAttribute("aria-pressed", String(control.dataset.preset === preset));
+    }
     position.hidden = study.slices.length < 2;
     position.max = study.slices.length;
     position.value = sliceIndex + 1;

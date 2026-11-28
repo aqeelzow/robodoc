@@ -2,6 +2,7 @@ import { createReadStream, existsSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { COMMAND } from "../shared/commands.js";
 import { parseCommand } from "./parser.js";
 import { createStore } from "./state.js";
 import { loadManifest } from "./studies.js";
@@ -190,6 +191,14 @@ export function createApp({
           clearInterval(ping);
           clients.delete(res);
         });
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/estop") {
+        const result = settle(store.dispatch({ type: COMMAND.STOP, args: {}, source: "estop" }));
+        if (!quiet) console.log(`[estop] ${result.ok ? "ok" : "no"} ${result.message}`);
+        send(res, 200, { ok: result.ok, message: result.message, state: result.state });
+        req.resume();
         return;
       }
 
