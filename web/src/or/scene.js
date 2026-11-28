@@ -305,7 +305,10 @@ export function createStage(containerEl) {
   controls.addEventListener("start", () => {
     drift.active = false;
   });
+  let focusMode = "default";
   function setCameraFocus(mode) {
+    if (mode === focusMode) return; // repeated calls (e.g. every update while stopped) must not yank the camera
+    focusMode = mode;
     const tray = mode === "tray";
     drift.fromT.copy(controls.target);
     drift.fromP.copy(camera.position);
