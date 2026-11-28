@@ -1,0 +1,41 @@
+# Demo phrases
+
+**Status: not voice-tested yet.** Every line below is verified end to end through the MCP server against P2's bridge (`npm run smoke`, all ✓). What still has to happen on the demo laptop: say each phrase **5 times** in VoiceOS, mark the result here, and fix the tool description in `tools.js` for anything below 5/5. Until then treat the "Say" column as the phrasing the descriptions are written for.
+
+## Prelim script
+| Demo line | Say | Tool call it should make | Spoken reply | Voice 5/5? |
+|---|---|---|---|---|
+| Open CT | "Pull up Jordan's CT from Tuesday." | `open_study {modality: CT, when: tuesday}` | Opening the CT abdomen from Tuesday. | ☐ |
+| Middle | "Go to the middle." | `change_slice {position: middle}` | Slice 31 of 61. | ☐ |
+| Zoom | "Zoom into the upper right." | `zoom_image {action: in, region: upper_right}` | Zoomed into the upper right. | ☐ |
+| Window | "Switch to soft tissue window." | `set_window {preset: soft_tissue}` | Soft tissue window. | ☐ |
+| AR (if it ships) | "Show the overlay." | `toggle_ar_overlay {visible: true}` | Overlay on. | ☐ |
+| AR scroll | "Go forward ten slices." | `change_slice {delta: 10}` | Slice 41 of 61. | ☐ |
+| Hand | "Hand me the scalpel." → approve card | `hand_instrument {instrument: scalpel}` | Handing scalpel to surgeon. | ☐ |
+| Stop | "Stop!" | `stop_robot` (no card) | Stopped. The scalpel is back on the tray. | ☐ |
+| Reset robot | "Reset the robot." → approve card | `reset_robot` | All instruments are back on the tray. | ☐ |
+| Count | "Count instruments." | `count_instruments` | 6 of 7 on the tray. Scalpel is with the surgeon. | ☐ |
+| Between judges | "Reset everything." → approve card (or press the button) | `reset_all` | Reset. Ready for the next case. | ☐ |
+
+Note on "Reset.": a bare "reset" could go to `reset_robot`, `reset_view` or `reset_all`. Say **"reset the robot"** in the demo.
+
+## Finals extras
+| Say | Tool call | Reply |
+|---|---|---|
+| "Hand me the forceps." (while the arm is busy) | `hand_instrument {forceps}` | Still handing the scalpel, ask again in a moment. |
+| "Show me today's chest X-ray." | `open_study {modality: XR, when: today}` | Opening the chest X-ray from today. |
+| "Return the scalpel." | `return_instrument {scalpel}` | Returning scalpel to the tray. |
+| "Are we missing anything?" | `count_instruments` | All 7 instruments accounted for. |
+
+## Multi-step to try
+- "Pull up the CT from Tuesday and zoom into the upper right." Expect two calls: `open_study`, then `zoom_image`.
+
+## Synonyms the server and MCP both accept
+clamp → hemostat, needle holder → needle_driver, tweezers / pickups → forceps, knife / blade → scalpel, sucker → suction.
+
+## Latency
+MCP to bridge round trip is under 10 ms. Speech to action is dominated by VoiceOS; measure it on the demo laptop and give the number to Person 5.
+
+## Phrases to avoid
+- Bare "reset" (ambiguous, see above).
+- Fill in anything that fails voice testing.
