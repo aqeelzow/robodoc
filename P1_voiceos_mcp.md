@@ -1,5 +1,7 @@
 # Person 1: VoiceOS + MCP Integration
 
+> **Spec update (AR glasses, stretch #2):** After `toggle_ar_overlay`, add `set_view` → `ar.set_view {view}`, `change_step` → `procedure.step {delta?, index?}`, `toggle_ar_panel` → `ar.toggle_panel {panel, visible}`. Descriptions are in SPEC.md section 5. No confirmation needed. Person 3's side already works from state, so these are pure wiring.
+
 > **Spec update:** Add a `reset_all` tool (13 tools total; no confirmation needed is fine, but use a confirmation card if they work). Make the `count_instruments` description cover "count", "instrument count", "are we missing anything", "is everything back on the tray". Count is now the headline feature, so test it by voice early. See SPEC.md sections 0, 4.2 and 8.
 
 **You own:** `mcp/` and everything inside VoiceOS (install, registration, tool descriptions, confirmation cards).

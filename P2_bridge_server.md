@@ -1,5 +1,7 @@
 # Person 2: Bridge Server, State + Integration Lead
 
+> **Spec update (AR glasses, stretch #2):** Add `ar.view: "room"`, `ar.panels: {steps, scan, diagram}` (all `true`) and `procedure: {stepIndex: 0}` to state. Handlers for `ar.set_view`, `ar.toggle_panel`, `procedure.step` (read `shared/procedure.json`, clamp, reply with step title + caution). `reset_all` resets them. Parser phrases: "surgeon view", "room view", "next step", "previous step", "what step". See SPEC.md 4.2 and 4.3.
+
 > **Spec update:** Add `system.reset_all` (instruments on tray, arm home, viewer closed, overlay hidden, log cleared). `count_instruments` must also say "All 7 instruments accounted for." when everything is on the tray. Parser should handle "count", "stop" and "reset all". Do not cut `count_instruments`. See SPEC.md sections 0, 4.2 and 8.
 
 **You own:** `server/`, `shared/`, `scripts/demo.sh`, repo setup and merges to `main`.
