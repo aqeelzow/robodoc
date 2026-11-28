@@ -38,10 +38,10 @@ If VoiceOS can't start the server (node not found, or it doesn't run from this f
 
 After editing `tools.js`: `npm run manifest`, then **Reload** in VoiceOS (it re-reads the manifest and restarts the server; tools update on the next turn).
 
-## Tools (15)
-`ping`, `hand_instrument`, `return_instrument`, `count_instruments`, `stop_robot`, `reset_robot`, `list_studies`, `open_study`, `change_slice`, `zoom_image`, `set_window`, `reset_view`, `close_study`, `toggle_ar_overlay`, `reset_all`.
+## Tools (16)
+`ping`, `hand_instrument`, `return_instrument`, `swap_instruments`, `count_instruments`, `resume_robot`, `reset_robot`, `list_studies`, `open_study`, `change_slice`, `zoom_image`, `set_window`, `reset_view`, `close_study`, `toggle_ar_overlay`, `reset_all`.
 
-Confirmation cards: `hand_instrument` and `return_instrument` show an editable instrument picker; `reset_robot` and `reset_all` show what will happen. `stop_robot` never asks. Viewer tools are instantly reversible, so they don't ask either. Users can switch any card off with the integration's "Asks first" toggle, so you can turn them off for a fast rehearsal and back on for judges.
+Confirmation cards: `hand_instrument` and `return_instrument` show an editable instrument picker; `reset_robot` and `reset_all` show what will happen. There is no voice stop: stop is the on-screen STOP button or Ctrl+Alt. Viewer tools are instantly reversible, so they don't ask either. Users can switch any card off with the integration's "Asks first" toggle, so you can turn them off for a fast rehearsal and back on for judges.
 
 ## Environment
 | Variable | Default | |

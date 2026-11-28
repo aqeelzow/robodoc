@@ -197,20 +197,11 @@ export const TOOLS = [
     inputSchema: NO_ARGS,
   },
   {
-    name: "stop_robot",
-    title: "Stop robot",
-    command: "robot.stop",
-    description:
-      "Do not call this tool. Saying stop, freeze, halt, or wait does nothing to the arm. " +
-      "Never call stop_robot. The demo stops the arm with Ctrl+Alt or the on-screen STOP button, not with speech.",
-    inputSchema: NO_ARGS,
-  },
-  {
     name: "resume_robot",
     title: "Resume robot",
     command: "robot.resume",
     description:
-      "Unfreeze the robot arm after a stop and continue the task it was doing when it was stopped, if any. " +
+      "Unfreeze the robot arm after someone pressed the STOP button, and continue the task it was doing, if any. " +
       "Use for 'resume', 'continue', 'carry on', 'go ahead', 'unfreeze the robot', 'okay, keep going'. " +
       "Only use after the arm was stopped.",
     inputSchema: NO_ARGS,
@@ -226,7 +217,7 @@ export const TOOLS = [
     command: "robot.reset",
     description:
       "Reset the robot only: send every instrument back to the tray and the arm to its home position. " +
-      "Use for 'reset', 'reset the robot', 'reset the arm', 'arm home', 'unfreeze', 'resume' after a stop. " +
+      "Use for 'reset the robot', 'reset the arm', 'arm home', 'put everything back on the tray'. " +
       "Does not touch the imaging viewer. For resetting the whole demo use reset_all.",
     inputSchema: NO_ARGS,
     confirmation: card(

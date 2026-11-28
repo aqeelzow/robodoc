@@ -12,7 +12,7 @@
 | AR (if it ships) | "Show the overlay." | `toggle_ar_overlay {visible: true}` | Overlay on. | ☐ |
 | AR scroll | "Go forward ten slices." | `change_slice {delta: 10}` | Slice 41 of 61. | ☐ |
 | Hand | "Hand me the scalpel." → approve card | `hand_instrument {instrument: scalpel}` | Handing scalpel to surgeon. | ☐ |
-| Stop | "Stop!" | `stop_robot` (no card) | Stopped. The scalpel is back on the tray. | ☐ |
+| Stop | No voice line. Press **STOP** or Ctrl+Alt. Voice stop is removed. | none | | |
 | Reset robot | "Reset the robot." → approve card | `reset_robot` | All instruments are back on the tray. | ☐ |
 | Count | "Count instruments." | `count_instruments` | 6 of 7 on the tray. Scalpel is with the surgeon. | ☐ |
 | Between judges | "Reset everything." → approve card (or press the button) | `reset_all` | Reset. Ready for the next case. | ☐ |
@@ -38,6 +38,13 @@ Note on "Reset.": a bare "reset" could go to `reset_robot`, `reset_view` or `res
 
 When the swap finishes (scene or 10 s fallback): "Suction is with the surgeon. Hemostat is back on the tray."
 
+## Scenario mode
+| Scenario | Say, in order |
+|---|---|
+| 1. Bleed | "Hand me the suction" → click the blood → "hand me the clamp" → click the artery |
+| 2. Check the CT, then clip | "Pull up the CT from Tuesday" → "zoom in on the left side" → "hand me the clamp" → click the cystic duct. Bonus: "soft tissue window" |
+| 3. Count before closing | "Count instruments" → click the forceps in the field → "return the forceps" → "count instruments". Bonus: "pull up the chest X-ray" |
+
 ## Multi-step to try
 - "Pull up the CT from Tuesday and zoom into the upper right." Expect two calls: `open_study`, then `zoom_image`.
 - "Hand me the suction, then the clamp." Expect two `hand_instrument` calls back to back. Replies: "Handing suction to surgeon." then "Queued: hand the hemostat after the suction." The arm starts the clamp as soon as the suction lands (queue holds 3; STOP clears it).
@@ -51,4 +58,5 @@ MCP to bridge round trip is under 10 ms. Speech to action is dominated by VoiceO
 
 ## Phrases to avoid
 - Bare "reset" (ambiguous, see above).
+- "Stop". It does nothing by design; use the button.
 - Fill in anything that fails voice testing.

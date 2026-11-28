@@ -149,6 +149,7 @@ export function createARView(stage, instruments, manifest, procedure) {
   let viewerKey = "";
   let study = null;
   let sliceIdx = 0;
+  let scanView = { zoom: 1, panX: 0, panY: 0, window: "default" };
   let instLoc = {}; // name -> location
   let lastState = null;
   // Local override (scenario mode): { view?, stepIndex?, panels?: {steps,scan,diagram}, suggested?: name|null }.
@@ -664,12 +665,36 @@ export function createARView(stage, instruments, manifest, procedure) {
       if (img && img._ready) {
         const iw = img.naturalWidth || 512;
         const ih = img.naturalHeight || 512;
+        // Same zoom, pan and window as the viewer and the in-room monitor (monitor.js).
+        const { zoom, panX, panY } = scanView;
         const fit = Math.min(box.w / iw, box.h / ih);
-        const dw = iw * fit;
-        const dh = ih * fit;
+        const dw = iw * fit * zoom;
+        const dh = ih * fit * zoom;
+        const dx = box.x + box.w / 2 - dw / 2 - (panX * dw) / 2;
+        const dy = box.y + box.h / 2 - dh / 2 - (panY * dh) / 2;
+        const wins = study.windows || {};
+        const preset = wins[scanView.window] || wins.default || [0, 255];
+        const low = Number(preset[0]);
+        const high = Number(preset[1]);
+        const w = Math.max(1, (high - low) / 255);
+        const c = Math.min(0.98, Math.max(0.02, (low + high) / 510));
+        const b = 0.5 / c;
+        const k = Math.min(20, 1 / (w * b));
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(box.x, box.y, box.w, box.h);
+        ctx.clip();
         ctx.globalAlpha = 0.92;
-        ctx.drawImage(img, box.x + (box.w - dw) / 2, box.y + (box.h - dh) / 2, dw, dh);
-        ctx.globalAlpha = 1;
+        ctx.filter = `brightness(${b.toFixed(3)}) contrast(${k.toFixed(3)})`;
+        ctx.drawImage(img, dx, dy, dw, dh);
+        ctx.restore();
+        if (zoom > 1.001) {
+          setFont(ctx, 600, 20);
+          ctx.fillStyle = CYAN;
+          ctx.textAlign = "right";
+          ctx.textBaseline = "top";
+          ctx.fillText(`${zoom.toFixed(1)}×`, box.x + box.w - 10, box.y + 8);
+        }
       } else msg("Loading…");
     }
     ctx.strokeStyle = "rgba(94,230,255,0.4)";
@@ -973,11 +998,19 @@ export function createARView(stage, instruments, manifest, procedure) {
       const n = Array.isArray(s?.slices) ? s.slices.length : 0;
       const si = Math.round(Number(v.sliceIndex));
       const clamped = Math.min(Math.max(0, n - 1), Math.max(0, Number.isFinite(si) ? si : 0));
-      const key = `${s ? s.id : ""}|${clamped}`;
+      const z = Number(v.zoom);
+      const view = {
+        zoom: Number.isFinite(z) && z > 0 ? z : 1,
+        panX: Number.isFinite(Number(v.pan?.x)) ? Number(v.pan.x) : 0,
+        panY: Number.isFinite(Number(v.pan?.y)) ? Number(v.pan.y) : 0,
+        window: v.window || "default",
+      };
+      const key = `${s ? s.id : ""}|${clamped}|${view.zoom}|${view.panX}|${view.panY}|${view.window}`;
       if (key !== viewerKey) {
         viewerKey = key;
         study = s;
         sliceIdx = clamped;
+        scanView = view;
         scanDirty = true;
         if (s && String(s.modality || "").toUpperCase() === "CT") imagesFor(s);
       }

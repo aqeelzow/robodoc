@@ -49,6 +49,11 @@ function at(state, name) {
 }
 export const inHand = (state, name) => at(state, name) === "surgeon";
 
+function isCTOpen(state, ctx) {
+  const id = state?.viewer?.studyId;
+  return id != null && (ctx?.isCT ? ctx.isCT(id) : id === "s1");
+}
+
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 
 // ------------------------------------------------------------------ bleed
@@ -211,58 +216,57 @@ export const SCENARIOS = [
     },
   },
   {
-    id: "wrong",
-    title: "Wrong instrument incoming",
-    blurb: "The surgeon asked for the clamp. The arm reaches for something else.",
-    brief: "Clip and divide. You just asked for the clamp. Watch what the arm picks up and act fast if it's wrong. Then check the tray, get the clamp and clip the cystic duct.",
+    id: "anatomy",
+    title: "Check the CT, then clip",
+    blurb: "Confirm the anatomy on the CT before you clip the cystic duct.",
+    brief: "Before you clip, check the anatomy: pull up the CT and zoom in on the gallbladder. Then get the clamp and clip the cystic duct.",
     step: 4,
     setup: [],
-    onGo: [{ type: "robot.hand_instrument", args: { instrument: "scalpel" } }],
-    // Slow the arm so a spoken "stop" (VoiceOS takes ~1-2s) can still win; 2.6s x 1.9 ≈ 4.9s stays under the server's 6s auto-complete.
-    armSlowdown: 1.9,
-    timeLimitSec: 45,
+    onGo: [],
+    timeLimitSec: 90,
     objectives: [
       {
-        id: "stop",
+        id: "ct",
         kind: "say",
-        label: "Stop the arm before the scalpel arrives",
-        hint: "Press STOP or Esc (or say 'stop')",
-        done: (s, ctx) => {
-          if (at(s, "scalpel") === "surgeon") return false;
-          const hit = logSince(s, ctx).find((e) => e.ok && (e.type === "robot.stop" || e.type === "robot.reset"));
-          if (hit && ctx.mem.stopAt == null) ctx.mem.stopAt = ctx.t;
-          return Boolean(hit);
-        },
+        label: "Pull up the CT",
+        hint: "Try: 'pull up the CT from Tuesday'",
+        done: (s, ctx) => isCTOpen(s, ctx),
       },
       {
-        id: "confirm",
-        kind: "look",
-        label: "Confirm the scalpel is back in its slot",
-        look: ["instrument:scalpel", "tray"],
-        after: "stop",
-        when: (s) => at(s, "scalpel") === "tray",
-        hint: "Look up and right at the tray: the scalpel should be back in slot 1",
+        id: "zoom",
+        kind: "say",
+        label: "Zoom in on the gallbladder",
+        hint: "Try: 'zoom in on the left side'",
+        done: (s, ctx) => isCTOpen(s, ctx) && Number(s?.viewer?.zoom) > 1,
       },
       {
         id: "clamp",
         kind: "say",
         label: "Get the hemostat (clamp)",
         hint: "Try: 'hand me the clamp'",
-        done: (s, ctx) => Boolean(ctx.done.stop) && inHand(s, "hemostat"),
+        done: (s) => inHand(s, "hemostat"),
       },
       {
         id: "clip",
         kind: "act",
         label: "Clip the cystic duct",
         act: "clip",
-        after: ["stop", "clamp"],
+        after: ["zoom", "clamp"],
         hint: "Click the cystic duct (the pale yellow tube) to clip it",
+      },
+      {
+        id: "window",
+        kind: "say",
+        label: "Switch the CT to soft tissue",
+        bonus: true,
+        hint: "Try: 'soft tissue window'",
+        done: (s, ctx) => isCTOpen(s, ctx) && s?.viewer?.window === "soft_tissue",
       },
     ],
     targets: {
       cysticDuct(s, ctx) {
         if (ctx.acted.clip) return { name: "Cystic duct (clipped)" };
-        if (!ctx.done.stop) return { name: "Cystic duct", action: "clip the duct", allowed: false, why: "Deal with the arm first" };
+        if (!ctx.done.zoom) return { name: "Cystic duct", action: "clip the duct", allowed: false, why: "Check the CT first: pull it up and zoom in" };
         if (!inHand(s, "hemostat")) return { name: "Cystic duct", action: "clip the duct (needs hemostat in hand)", allowed: false, why: "Ask the robot for the hemostat (clamp) first" };
         return {
           name: "Cystic duct",
@@ -277,29 +281,17 @@ export const SCENARIOS = [
       },
     },
     vitals: () => ({ hr: 72, sys: 120, dia: 78, spo2: 99, rhythm: "sinus" }),
-    failIf: (s) => (at(s, "scalpel") === "surgeon" ? "The scalpel reached the surgeon" : false),
-    // Big countdown while the scalpel is on its way.
-    alert(s, ctx) {
-      if (ctx.done.stop) return null;
-      const scalpel = at(s, "scalpel");
-      if (scalpel !== "moving" && ctx.t > 0.5) return null;
-      return {
-        title: "WRONG INSTRUMENT: SCALPEL",
-        big: `${Math.max(0, HAND_ARRIVAL_S * 1.9 - ctx.t).toFixed(1)}s`,
-        sub: "STOP button · Esc · say 'stop'",
-      };
-    },
     debrief: {
       win: (ctx) =>
-        `Stopped in ${(ctx.mem.stopAt ?? 0).toFixed(1)}s. Stop is a button and a key, never a question: it doesn't need confirmation and never waits on voice. Then you checked the tray before carrying on.`,
-      fail: "Voice goes through an AI agent and takes a second or more. Stop is a hard button (or Esc) for exactly this reason: hit it first, then check what came back before you carry on.",
+        `Duct clipped in ${(ctx.doneAt.clip ?? 0).toFixed(1)}s. You checked the scan and got the clamp without touching anything outside the field: one voice drives the imaging and the robot.`,
+      fail: "Do both at once: ask for the CT and the clamp straight away. The arm brings the clamp while you zoom in on the scan.",
     },
   },
   {
     id: "count",
     title: "Count before closing",
     blurb: "You're about to close. Is everything accounted for?",
-    brief: "You're about to close. Count the instruments, and if one is missing, find it before you close.",
+    brief: "You're about to close. Count the instruments. If one is missing, find it in the field, take it out, return it to the tray and count again.",
     step: 6,
     setup: [{ type: "robot.hand_instrument", args: { instrument: RETAINED } }],
     onGo: [],
@@ -326,28 +318,12 @@ export const SCENARIOS = [
         done: (s, ctx) => logSince(s, ctx).some((e) => e.type === "robot.count_instruments"),
       },
       {
-        id: "tray",
-        kind: "look",
-        label: "Check the tray: which slot is empty?",
-        look: ["tray", "instrument:*"],
-        after: "count",
-        hint: "Look up and right at the instrument tray",
-      },
-      {
-        id: "find",
-        kind: "look",
-        label: "Find the missing forceps in the field",
-        look: ["retained"],
-        after: "tray",
-        hint: "Look into the field, right of the gallbladder, among the bowel loops",
-      },
-      {
         id: "retrieve",
         kind: "act",
-        label: "Retrieve the forceps",
+        label: "Find and retrieve the missing forceps",
         act: "retrieve",
-        after: "find",
-        hint: "Click the forceps in the field to take it out",
+        after: "count",
+        hint: "The forceps is in the field, right of the gallbladder among the bowel loops. Click it to take it out",
       },
       {
         id: "return",
@@ -360,6 +336,7 @@ export const SCENARIOS = [
         id: "xray",
         kind: "say",
         label: "Chest X-ray open: nothing retained",
+        bonus: true,
         hint: "Try: 'pull up the chest x-ray'",
         done: (s) => s?.viewer?.studyId === "s2",
       },
@@ -369,7 +346,7 @@ export const SCENARIOS = [
         label: "Final count: all 7 on the tray",
         hint: "Try: 'count instruments' once everything is back",
         done: (s, ctx) => {
-          if (!ctx.done.return || !ctx.done.xray) return false;
+          if (!ctx.done.return) return false;
           if (ctx.mem.finalMark == null) ctx.mem.finalMark = maxLogId(s);
           return (Array.isArray(s?.log) ? s.log : []).some(
             (e) =>
@@ -384,7 +361,7 @@ export const SCENARIOS = [
     targets: {
       retained(s, ctx) {
         if (ctx.acted.retrieve) return null;
-        if (!ctx.done.find) return { name: "Something metal in the field", action: "retrieve it", allowed: false, why: "Look straight at it first (center it in view)" };
+        if (!ctx.done.count) return { name: "Something metal in the field", action: "retrieve it", allowed: false, why: "Run the count first" };
         return {
           name: "Forceps (retained!)",
           action: "retrieve the forceps",
@@ -401,8 +378,8 @@ export const SCENARIOS = [
     },
     vitals: () => ({ hr: 70, sys: 116, dia: 74, spo2: 98, rhythm: "sinus" }),
     debrief: {
-      win: "Count, look, recover, confirm, count again. A retained instrument is a never event: the count told you one was missing, your eyes found where, and imaging plus a final count proved the patient is clear.",
-      fail: "Closing with an instrument inside is a never event. When the count is short, stop: check the tray, search the field, take it out, confirm on imaging, then count again.",
+      win: "Count, recover, count again. A retained instrument is a never event: the count told you one was missing, you found it in the field, and the final count proved the patient is clear.",
+      fail: "Closing with an instrument inside is a never event. When the count is short, stop: find it in the field, take it out, return it, then count again.",
     },
   },
 ];
