@@ -580,9 +580,14 @@ export function createScenarioRunner({ stage, arView, vitals, containerEl, manif
         cardKey = ck;
         drawCard(spec);
       }
-      const fade = phase === "running" ? Math.min(1, goFlash / 0.3) : 1;
+      const ended = phase === "won" || phase === "failed";
+      const fade = phase === "running"
+        ? Math.min(1, goFlash / 0.3)
+        : ended
+          ? Math.max(0, Math.min(1, 1 - (performance.now() - endedAt - 4000) / 700))
+          : 1;
       cardP.material.opacity = a * fade;
-      cardP.mesh.visible = true;
+      cardP.mesh.visible = fade > 0.01;
     } else cardP.mesh.visible = false;
 
     let al = null;
@@ -670,9 +675,11 @@ export function createScenarioRunner({ stage, arView, vitals, containerEl, manif
     if (t >= sc.timeLimitSec) return end(false, "Time's up");
   }
 
+  let endedAt = 0; // wall clock of the end, so the result card can get out of the way
   function end(won, reason) {
     phase = won ? "won" : "failed";
     endTime = t;
+    endedAt = performance.now();
     endReason = reason || "";
     hintId = null;
     setVitals(won ? STABLE : FLATLINE);
@@ -754,7 +761,7 @@ export function createScenarioRunner({ stage, arView, vitals, containerEl, manif
   }
 
   function targetSpec(key) {
-    if (!sc || !ctx || phase !== "running") return null;
+    if (!sc || !ctx || !(phase === "running" || phase === "won" || phase === "failed")) return null;
     const T = sc.targets || {};
     const fn = T[key] || (key.startsWith("instrument:") ? T["instrument:*"] : null);
     if (typeof fn !== "function") return null;

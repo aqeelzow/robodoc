@@ -183,12 +183,14 @@ export function createARView(stage, instruments, manifest, procedure) {
     headMeshes = [];
     const root = stage.surgeonHead?.parent;
     if (!root) return;
-    const p = new THREE.Vector3();
+    const box = new THREE.Box3();
     root.updateWorldMatrix(true, true);
     root.traverse((o) => {
       if (!o.isMesh) return;
-      o.getWorldPosition(p);
-      if (p.y > 1.55) headMeshes.push(o);
+      // Anything whose top reaches up near eye level (head, cap, glasses, and the torso capsule,
+      // whose center is low but whose top sits right under the camera) would fill the view.
+      box.setFromObject(o);
+      if (box.max.y > 1.42) headMeshes.push(o);
     });
   }
   let headHidden = false;
@@ -258,7 +260,7 @@ export function createARView(stage, instruments, manifest, procedure) {
     transition: "opacity 0.4s",
     whiteSpace: "nowrap",
   });
-  hintEl.textContent = "Drag to look around · scroll to zoom · click things to act";
+  hintEl.textContent = "Move the mouse to look around · scroll to zoom · click things to act";
   let hintT = 0;
   try {
     dom?.parentElement?.appendChild(hintEl);
@@ -279,9 +281,30 @@ export function createARView(stage, instruments, manifest, procedure) {
     if (hintEl.style.opacity !== want) hintEl.style.opacity = want;
   }
 
+  // Mouse: where the cursor is on screen sets where you look (center = straight ahead).
+  function lookFromCursor(x, y) {
+    const r = dom.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const shape = (v) => {
+      const a = Math.max(0, Math.abs(v) - 0.06) / 0.94; // small dead zone at the center
+      return Math.sign(v) * Math.pow(Math.min(1, a), 1.25);
+    };
+    const nx = shape(((x - r.left) / r.width) * 2 - 1);
+    const ny = shape(((y - r.top) / r.height) * 2 - 1);
+    look.tYaw = -nx * YAW_MAX * 0.85;
+    const up = PITCH_MAX - look.basePitch;
+    const down = PITCH_MIN - look.basePitch;
+    look.tPitch = ny < 0 ? -ny * up * 0.9 : ny * down * 0.9;
+    clampLook();
+  }
+
   function onPointerDown(e) {
     if (!lookActive()) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (e.pointerType === "mouse") {
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: 0, dragging: false, mouse: true };
+      return;
+    }
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: 0, dragging: false };
     try {
       dom.setPointerCapture(e.pointerId);
@@ -291,6 +314,13 @@ export function createARView(stage, instruments, manifest, procedure) {
   }
   function onPointerMove(e) {
     if (!lookActive()) return;
+    if (e.pointerType === "mouse") {
+      if (drag?.mouse) drag.moved = Math.max(drag.moved, Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy));
+      lookFromCursor(e.clientX, e.clientY);
+      interaction?.setPointer(e.clientX, e.clientY);
+      if (Math.abs(look.tYaw) > 0.05 || Math.abs(look.tPitch) > 0.05) hideHint();
+      return;
+    }
     if (drag && e.pointerId === drag.id) {
       const dx = e.clientX - drag.x;
       const dy = e.clientY - drag.y;
@@ -315,8 +345,13 @@ export function createARView(stage, instruments, manifest, procedure) {
   }
   function endDrag(e, cancelled) {
     if (!drag || e.pointerId !== drag.id) return;
-    const wasClick = !drag.dragging && drag.moved < CLICK_PX;
+    const wasClick = !drag.dragging && drag.moved < CLICK_PX * 3;
+    const wasMouse = drag.mouse;
     drag = null;
+    if (wasMouse) {
+      if (lookActive() && wasClick && !cancelled) interaction?.click(e.clientX, e.clientY);
+      return;
+    }
     try {
       dom.releasePointerCapture(e.pointerId);
     } catch {
@@ -347,7 +382,7 @@ export function createARView(stage, instruments, manifest, procedure) {
     const active = lookActive();
     interaction?.setEnabled(active);
     if (!active && drag) drag = null;
-    const cur = !active ? "" : drag?.dragging ? "grabbing" : interaction?.hoverKey?.() ? "pointer" : "grab";
+    const cur = !active ? "" : drag?.dragging ? "grabbing" : interaction?.hoverKey?.() ? "pointer" : "crosshair";
     if (dom.style.cursor !== cur) dom.style.cursor = cur;
   }
 

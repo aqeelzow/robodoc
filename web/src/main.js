@@ -65,6 +65,8 @@ function showReply(source, text, ok) {
   r.classList.add("flash");
 }
 
+let robotStopped = false;
+
 function render(state) {
   const status = state.robot?.status || "idle";
   const task = state.robot?.currentTask;
@@ -75,13 +77,17 @@ function render(state) {
       ? `Robot: ${task.action === "hand" ? "handing" : "returning"} ${INSTRUMENT_LABELS[task.instrument] || task.instrument}`
       : status === "stopped" ? "Robot: STOPPED" : "Robot: idle";
 
-  // Resume only makes sense while the arm is stopped; say what it will pick back up.
-  const resume = $("btn-resume");
-  resume.hidden = status !== "stopped";
+  // One button: STOP while the arm can move, RESUME (saying what it picks back up) once it's stopped.
+  robotStopped = status === "stopped";
+  const btn = $("btn-stop");
   const interrupted = state.robot?.stoppedTask;
-  resume.textContent = interrupted
-    ? `RESUME ▶ ${interrupted.action === "hand" ? "hand" : "return"} ${INSTRUMENT_LABELS[interrupted.instrument] || interrupted.instrument}`
-    : "RESUME";
+  btn.classList.toggle("is-resume", robotStopped);
+  btn.title = robotStopped ? "Resume the robot" : "Stop the robot (Esc)";
+  btn.textContent = !robotStopped
+    ? "STOP"
+    : interrupted
+      ? `RESUME ▶ ${interrupted.action === "hand" ? "hand" : "return"} ${INSTRUMENT_LABELS[interrupted.instrument] || interrupted.instrument}`
+      : "RESUME";
 
   const log = state.log || [];
   const newest = log.slice().sort((a, b) => b.ts - a.ts)[0];
@@ -126,8 +132,7 @@ async function init() {
     .then((s) => { if (s && !gotLiveState) { setConn(true); render(s); } })
     .catch(() => {});
 
-  $("btn-stop").addEventListener("click", () => sendCommand("robot.stop"));
-  $("btn-resume").addEventListener("click", () => sendCommand("robot.resume"));
+  $("btn-stop").addEventListener("click", () => sendCommand(robotStopped ? "robot.resume" : "robot.stop"));
   window.addEventListener("keydown", (e) => { if (e.key === "Escape") sendCommand("robot.stop"); });
 
   $("cmd").addEventListener("submit", async (e) => {
