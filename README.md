@@ -12,11 +12,11 @@ npm test
 npm run dev
 ```
 
-The bridge listens on port 3000. Vite listens on port 5173 and proxies `/api` to the bridge. Open the Vite URL for a temporary command harness. Persons 3, 4, and 5 replace that page with the operating room, the viewer, and the real shell.
+The bridge listens on port 3000. Vite listens on port 5173 and proxies `/api` to the bridge. Open the Vite URL for the RoboDoc shell.
 
-`shared/fixtures/state.json` is a mid-case snapshot (CT on slice 30, zoom 2, scalpel with the surgeon) for UI work before a command has been sent. The live server starts at the beginning of the case. Set `INITIAL_STATE=fixture` to boot from the snapshot instead.
+`shared/fixtures/state.json` is a mid-case snapshot (CT on slice 30, scalpel with the surgeon) for UI work before a command has been sent. The live server starts at the beginning of the case. Set `INITIAL_STATE=fixture` to boot from the snapshot instead.
 
-Spoken slice numbers are 1-based. `viewer.sliceIndex` is 0-based, so the middle of the 61-slice CT is index 30 and is spoken as slice 31. The count panel should read locations off `instruments`; there is no queue.
+Spoken slice numbers are 1-based. `viewer.sliceIndex` is 0-based. The CT on `main` is 60 slices, so the middle is index 29, spoken as slice 30. The count panel should read locations off `instruments`. A busy arm rejects the next hand or return.
 
 ## Demo without voice
 

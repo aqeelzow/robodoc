@@ -1,41 +1,32 @@
 {
-  "patient": {
-    "id": "p1",
-    "name": "Jordan Rivera",
-    "age": 58,
-    "procedure": "Laparoscopic cholecystectomy"
-  },
+  "patient": { "id": "p1", "name": "Jordan Rivera", "age": 58, "procedure": "Laparoscopic cholecystectomy" },
   "robot": {
     "status": "idle",
-    "pose": "home",
-    "currentTask": null
+    "pose": "handoff",
+    "currentTask": null,
+    "queue": []
   },
   "instruments": {
-    "scalpel": { "location": "surgeon", "slot": 0 },
-    "forceps": { "location": "tray", "slot": 1 },
-    "scissors": { "location": "tray", "slot": 2 },
+    "scalpel":       { "location": "surgeon", "slot": 0 },
+    "forceps":       { "location": "tray", "slot": 1 },
+    "scissors":      { "location": "tray", "slot": 2 },
     "needle_driver": { "location": "tray", "slot": 3 },
-    "hemostat": { "location": "tray", "slot": 4 },
-    "retractor": { "location": "tray", "slot": 5 },
-    "suction": { "location": "tray", "slot": 6 }
+    "hemostat":      { "location": "tray", "slot": 4 },
+    "retractor":     { "location": "tray", "slot": 5 },
+    "suction":       { "location": "tray", "slot": 6 }
   },
   "viewer": {
     "studyId": "s1",
     "sliceIndex": 30,
-    "zoom": 2,
-    "pan": { "x": 0, "y": 0 },
-    "window": "default"
+    "zoom": 1.5,
+    "pan": { "x": 0.2, "y": -0.2 },
+    "window": "soft_tissue"
   },
   "ar": { "overlayVisible": false },
   "log": [
-    {
-      "id": "l_1",
-      "ts": 1764343200000,
-      "source": "voice",
-      "type": "robot.hand_instrument",
-      "args": { "instrument": "scalpel" },
-      "ok": true,
-      "message": "Handing scalpel to surgeon."
-    }
+    { "id": "l_4", "ts": 1764343260000, "source": "voice", "type": "robot.hand_instrument", "args": { "instrument": "scalpel" }, "ok": true, "message": "Handing scalpel to surgeon." },
+    { "id": "l_3", "ts": 1764343230000, "source": "voice", "type": "imaging.window", "args": { "preset": "soft_tissue" }, "ok": true, "message": "Soft tissue window." },
+    { "id": "l_2", "ts": 1764343215000, "source": "manual", "type": "imaging.zoom", "args": { "action": "in", "region": "upper_right" }, "ok": true, "message": "Zoomed into the upper right." },
+    { "id": "l_1", "ts": 1764343200000, "source": "voice", "type": "imaging.open_study", "args": { "modality": "CT", "when": "tuesday" }, "ok": true, "message": "Opening CT abdomen from Tuesday." }
   ]
 }

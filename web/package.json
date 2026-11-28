@@ -1,14 +1,17 @@
 {
-  "name": "web",
+  "name": "voiceor-web",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --host 127.0.0.1 --port 5173",
-    "start": "vite --host 127.0.0.1 --port 5173",
-    "build": "vite build"
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "three": "^0.170.0"
   },
   "devDependencies": {
-    "vite": "^6.4.1"
+    "vite": "^6.0.0"
   }
 }

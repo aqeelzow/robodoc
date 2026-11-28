@@ -9,6 +9,9 @@ import { createStore } from "../state.js";
 import { loadManifest } from "../studies.js";
 
 const manifest = loadManifest(manifestPath);
+const ctStudy = manifest.studies.find((study) => study.id === "s1");
+const sliceCount = ctStudy.slices.length;
+const middleSlice = Math.floor((sliceCount - 1) / 2);
 const NOW = () => new Date("2026-11-28T16:00:00-05:00");
 
 function store() {
@@ -22,22 +25,23 @@ function dispatch(subject, type, args = {}, source = "manual") {
 test("fixture is the mid-case snapshot the other tracks render against", () => {
   assert.equal(fixture.viewer.studyId, "s1");
   assert.equal(fixture.viewer.sliceIndex, 30);
-  assert.equal(fixture.viewer.zoom, 2);
+  assert.equal(fixture.viewer.zoom, 1.5);
+  assert.equal(fixture.viewer.window, "soft_tissue");
   assert.equal(fixture.instruments.scalpel.location, "surgeon");
   assert.equal(fixture.robot.currentTask, null);
-  assert.equal(Object.hasOwn(fixture.robot, "queue"), false);
+  assert.deepEqual(fixture.robot.queue, []);
   assert.equal(fixture.ar.overlayVisible, false);
   assert.equal(fixture.patient.name, "Jordan Rivera");
 });
 
-test("manifest has a 61-slice Tuesday CT and today's chest X-ray", () => {
+test("manifest has the Tuesday CT stack and today's chest X-ray", () => {
   assert.equal(manifest.studies.length, 2);
   const ct = manifest.studies.find((study) => study.id === "s1");
   const xr = manifest.studies.find((study) => study.id === "s2");
   assert.equal(ct.modality, "CT");
   assert.equal(ct.date, "2026-11-24");
-  assert.equal(ct.slices.length, 61);
-  assert.equal(ct.windows.soft_tissue[0], 40);
+  assert.equal(ct.slices.length, 60);
+  assert.equal(ct.windows.soft_tissue[0], 60);
   assert.equal(xr.modality, "XR");
   assert.equal(xr.date, "2026-11-28");
   assert.equal(xr.slices.length, 1);
@@ -158,7 +162,7 @@ test("studies resolve by weekday, today, latest, and ambiguity", () => {
   assert.equal(ct.ok, true);
   assert.equal(ct.message, "Opening the CT abdomen from Tuesday.");
   assert.equal(ct.state.viewer.studyId, "s1");
-  assert.equal(ct.state.viewer.sliceIndex, 30);
+  assert.equal(ct.state.viewer.sliceIndex, middleSlice);
   assert.equal(ct.state.viewer.zoom, 1);
   assert.equal(ct.state.viewer.window, "default");
 
@@ -180,11 +184,11 @@ test("slices, zoom, window, and the empty-viewer guard", () => {
 
   dispatch(subject, COMMAND.OPEN_STUDY, { studyId: "s1" });
   const middle = dispatch(subject, COMMAND.SLICE, { position: "middle" });
-  assert.equal(middle.state.viewer.sliceIndex, 30);
-  assert.equal(middle.message, "Slice 31 of 61.");
+  assert.equal(middle.state.viewer.sliceIndex, middleSlice);
+  assert.equal(middle.message, `Slice ${middleSlice + 1} of ${sliceCount}.`);
   const forward = dispatch(subject, COMMAND.SLICE, { delta: 10 });
-  assert.equal(forward.state.viewer.sliceIndex, 40);
-  assert.equal(forward.message, "Slice 41 of 61.");
+  assert.equal(forward.state.viewer.sliceIndex, middleSlice + 10);
+  assert.equal(forward.message, `Slice ${middleSlice + 11} of ${sliceCount}.`);
   const first = dispatch(subject, COMMAND.SLICE, { position: "first" });
   assert.equal(dispatch(subject, COMMAND.SLICE, { delta: -1 }).message, "Already on the first slice.");
   assert.equal(first.state.viewer.sliceIndex, 0);
@@ -290,13 +294,13 @@ test("the demo script's phrases drive the case in order", () => {
   };
 
   assert.match(say("Pull up Jordan's CT from Tuesday.").message, /CT abdomen from Tuesday/);
-  assert.equal(say("Go to the middle.").state.viewer.sliceIndex, 30);
+  assert.equal(say("Go to the middle.").state.viewer.sliceIndex, middleSlice);
   const zoomed = say("Zoom into the upper right.");
   assert.equal(zoomed.state.viewer.pan.x, 0.5);
   assert.equal(zoomed.state.viewer.pan.y, -0.5);
   assert.match(say("Switch to soft tissue window.").message, /Soft tissue/);
   assert.equal(say("Show the overlay.").state.ar.overlayVisible, true);
-  assert.equal(say("Go forward ten slices.").state.viewer.sliceIndex, 40);
+  assert.equal(say("Go forward ten slices.").state.viewer.sliceIndex, middleSlice + 10);
 
   const handed = say("Hand me the scalpel.");
   const busy = say("Hand me the forceps.");

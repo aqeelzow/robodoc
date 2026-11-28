@@ -1,19 +1,11 @@
 import { defineConfig } from "vite";
 
 export default defineConfig({
-  build: {
-    outDir: "../dist",
-    emptyOutDir: true,
-  },
   server: {
-    host: "127.0.0.1",
     port: 5173,
-    strictPort: true,
-    proxy: {
-      "/api": {
-        target: "http://127.0.0.1:3000",
-        changeOrigin: true,
-      },
-    },
+    // Bridge server (Person 2) runs on :3000. SSE works through this proxy.
+    proxy: { "/api": "http://localhost:3000" },
+    // Allow importing shared/fixtures/state.json from outside web/.
+    fs: { allow: [".."] },
   },
 });
