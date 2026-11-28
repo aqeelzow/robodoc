@@ -1,0 +1,795 @@
+import { SCENARIOS, STABLE, FLATLINE, getScenario, maxLogId } from "./scenarios.js";
+import * as THREE from "three";
+import procedure from "../../../shared/procedure.json";
+import {
+  makeCanvasPlane,
+  drawFrame,
+  roundRect,
+  setFont,
+  wrap,
+  CYAN,
+  CYAN_DIM,
+  WHITE,
+  AMBER,
+} from "./arview.js";
+
+// Scenario mode: the engine watches server state through update(), never fakes the
+// player's actions, and only POSTs setup commands at the start. HUD panels live in the
+// AR glasses (arView.hud): scenario panel in the left column (arview's steps panel is
+// hidden), vitals under the scan panel (diagram hidden), a center card for the
+// brief/countdown/result and a center alert for urgent countdowns.
+
+const BRIEF_S = 6; // brief on screen before GO; the last 3s count down
+const GO_FLASH_S = 0.7;
+const IDLE_HINT_S = 10;
+const SETUP_IDLE_TIMEOUT_MS = 9000;
+const GREEN = "#3ecf7a";
+const RED = "#ff4d4f";
+const OFFLINE_MSG = "Start the bridge server to run scenarios";
+
+const STEPS = Array.isArray(procedure?.steps) ? procedure.steps : [];
+
+class ServerDown extends Error {}
+
+async function post(type, args = {}) {
+  let res;
+  try {
+    res = await fetch("/api/command", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type, args, source: "manual" }),
+    });
+  } catch {
+    throw new ServerDown(OFFLINE_MSG);
+  }
+  if (!res.ok) throw new ServerDown(OFFLINE_MSG); // vite proxy answers 5xx when the bridge is down
+  try {
+    return await res.json();
+  } catch {
+    throw new ServerDown(OFFLINE_MSG);
+  }
+}
+
+async function getState() {
+  try {
+    const res = await fetch("/api/state");
+    if (!res.ok) throw new Error(String(res.status));
+    return await res.json();
+  } catch {
+    throw new ServerDown(OFFLINE_MSG);
+  }
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function fmtClock(sec) {
+  const s = Math.max(0, Math.ceil(sec));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+function resolveText(v, ctx) {
+  try {
+    return typeof v === "function" ? v(ctx) : String(v || "");
+  } catch {
+    return "";
+  }
+}
+
+// ------------------------------------------------------------------ DOM helpers
+const UI = {
+  bg: "rgba(4,30,40,0.84)",
+  edge: "1px solid rgba(94,230,255,0.45)",
+  font: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
+};
+
+function el(tag, style, text) {
+  const e = document.createElement(tag);
+  if (style) Object.assign(e.style, style);
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+function button(text, primary) {
+  const b = el("button", {
+    font: `600 12px ${UI.font}`,
+    color: primary ? "#04202a" : WHITE,
+    background: primary ? CYAN : UI.bg,
+    border: primary ? `1px solid ${CYAN}` : UI.edge,
+    borderRadius: "7px",
+    padding: "6px 12px",
+    cursor: "pointer",
+    whiteSpace: "nowrap",
+    backdropFilter: "blur(4px)",
+  }, text);
+  b.type = "button";
+  return b;
+}
+
+export function createScenarioRunner({ stage, arView, vitals, containerEl, manifest } = {}) {
+  const studies = new Map();
+  for (const s of Array.isArray(manifest?.studies) ? manifest.studies : []) {
+    if (s && s.id != null) studies.set(String(s.id), s);
+  }
+  const isCT = (id) => {
+    const s = studies.get(String(id));
+    return s ? String(s.modality || "").toUpperCase() === "CT" : String(id) === "s1";
+  };
+
+  // ---------------------------------------------------------------- run state
+  // phase: idle | setup | brief | running | won | failed
+  let phase = "idle";
+  let sc = null;
+  let ctx = null;
+  let token = 0;
+  let t = 0; // seconds since GO
+  let briefT = 0;
+  let goFlash = 0;
+  let idleT = 0;
+  let hintId = null;
+  let endReason = "";
+  let endTime = 0;
+  let lastState = null;
+  let seenLogMax = 0;
+
+  function safeVitals(fn) {
+    try {
+      if (vitals) fn(vitals);
+    } catch (e) {
+      console.warn("[or] scenario vitals failed", e);
+    }
+  }
+
+  // ---------------------------------------------------------------- DOM launcher
+  const root = el("div", {
+    position: "absolute",
+    top: "10px",
+    right: "10px",
+    zIndex: "20",
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "flex-end",
+    gap: "6px",
+    font: `500 12px ${UI.font}`,
+    color: WHITE,
+    pointerEvents: "none",
+  });
+  const toggle = button("Scenarios");
+  toggle.style.pointerEvents = "auto";
+  const menu = el("div", {
+    display: "none",
+    width: "270px",
+    maxWidth: "calc(100vw - 40px)",
+    background: UI.bg,
+    border: UI.edge,
+    borderRadius: "10px",
+    padding: "10px",
+    boxShadow: "0 8px 24px rgba(0,0,0,0.35)",
+    backdropFilter: "blur(6px)",
+    pointerEvents: "auto",
+  });
+  const menuHead = el("div", { font: `700 11px ${UI.font}`, letterSpacing: "1.5px", color: CYAN, marginBottom: "8px" }, "SCENARIO MODE");
+  menu.appendChild(menuHead);
+  for (const s of SCENARIOS) {
+    const row = el("div", {
+      display: "flex",
+      alignItems: "center",
+      gap: "8px",
+      padding: "7px 0",
+      borderTop: "1px solid rgba(94,230,255,0.15)",
+    });
+    const txt = el("div", { flex: "1", minWidth: "0" });
+    txt.appendChild(el("div", { font: `700 12.5px ${UI.font}`, color: WHITE }, s.title));
+    txt.appendChild(el("div", { font: `400 11px ${UI.font}`, color: "rgba(225,245,250,0.7)", marginTop: "2px", lineHeight: "1.3" }, s.blurb));
+    const go = button("Start", true);
+    go.addEventListener("click", () => start(s.id));
+    row.append(txt, go);
+    menu.appendChild(row);
+  }
+  const msg = el("div", { display: "none", marginTop: "8px", color: AMBER, font: `600 11.5px ${UI.font}` });
+  menu.appendChild(msg);
+  root.append(toggle, menu);
+
+  const endBar = el("div", {
+    position: "absolute",
+    left: "50%",
+    bottom: "9%",
+    transform: "translateX(-50%)",
+    zIndex: "20",
+    display: "none",
+    gap: "10px",
+  });
+  const retry = button("Try again", true);
+  const back = button("Back to room");
+  retry.style.font = back.style.font = `700 13px ${UI.font}`;
+  retry.style.padding = back.style.padding = "8px 16px";
+  endBar.append(retry, back);
+
+  try {
+    containerEl?.appendChild(root);
+    containerEl?.appendChild(endBar);
+  } catch (e) {
+    console.warn("[or] scenario launcher mount failed", e);
+  }
+
+  let menuOpen = false;
+  function showMessage(text) {
+    msg.textContent = text || "";
+    msg.style.display = text ? "block" : "none";
+  }
+  function syncDom() {
+    const active = phase !== "idle";
+    toggle.textContent = active ? "Quit scenario" : menuOpen ? "Close" : "Scenarios";
+    menu.style.display = !active && menuOpen ? "block" : "none";
+    endBar.style.display = phase === "won" || phase === "failed" ? "flex" : "none";
+  }
+  toggle.addEventListener("click", () => {
+    if (phase !== "idle") {
+      stop();
+      return;
+    }
+    menuOpen = !menuOpen;
+    if (menuOpen) showMessage("");
+    syncDom();
+  });
+  retry.addEventListener("click", () => {
+    if (sc) start(sc.id);
+  });
+  back.addEventListener("click", () => stop());
+
+  // ---------------------------------------------------------------- HUD planes
+  const panelP = makeCanvasPlane(512, 820, 1011);
+  const cardP = makeCanvasPlane(768, 520, 1013);
+  const alertP = makeCanvasPlane(640, 190, 1014);
+  let vitalsTex = null;
+  let vitalsMesh = null;
+  if (vitals?.canvas) {
+    vitalsTex = new THREE.CanvasTexture(vitals.canvas);
+    vitalsTex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.MeshBasicMaterial({ map: vitalsTex, transparent: true, opacity: 0, depthTest: false, depthWrite: false, toneMapped: false });
+    vitalsMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+    vitalsMesh.renderOrder = 1011;
+    vitalsMesh.frustumCulled = false;
+    vitalsMesh.visible = false;
+  }
+  const planes = [panelP.mesh, cardP.mesh, alertP.mesh];
+  if (vitalsMesh) planes.push(vitalsMesh);
+  try {
+    arView?.hud?.add(...planes);
+  } catch (e) {
+    console.warn("[or] scenario hud mount failed", e);
+  }
+
+  let layoutKey = "";
+  function layoutHud(L) {
+    if (L.key === layoutKey) return;
+    layoutKey = L.key;
+    const { halfW, halfH, m, d } = L;
+    const z = -d;
+    // left column: scenario panel
+    let wP = Math.min(0.66 * halfH, 0.5 * halfW);
+    let hP = wP / panelP.aspect;
+    if (hP > 2 * halfH - 2 * m) {
+      hP = 2 * halfH - 2 * m;
+      wP = hP * panelP.aspect;
+    }
+    panelP.mesh.scale.set(wP, hP, 1);
+    panelP.mesh.position.set(-halfW + m + wP / 2, halfH - m - hP / 2, z);
+    const leftEdge = -halfW + m + wP;
+    // right column: vitals below the scan panel (diagram slot)
+    let rightEdge = halfW - m - L.scan.w;
+    if (vitalsMesh) {
+      const wV = Math.max(L.diagram.w, Math.min(0.64 * halfH, 0.46 * halfW));
+      const hV = wV / 2;
+      vitalsMesh.scale.set(wV, hV, 1);
+      vitalsMesh.position.set(halfW - m - wV / 2, L.scan.cy - L.scan.h / 2 - L.gap - hV / 2, z);
+      rightEdge = Math.min(rightEdge, halfW - m - wV);
+    }
+    // center column: card + alert
+    const cx = (leftEdge + rightEdge) / 2;
+    const span = Math.max(0.4 * halfH, rightEdge - leftEdge - 2 * m);
+    const wC = Math.min(1.2 * halfH, span);
+    cardP.mesh.scale.set(wC, wC / cardP.aspect, 1);
+    cardP.mesh.position.set(cx, 0.02 * halfH, z);
+    const wA = Math.min(1.0 * halfH, span);
+    alertP.mesh.scale.set(wA, wA / alertP.aspect, 1);
+    alertP.mesh.position.set(cx, 0.16 * halfH, z);
+  }
+
+  // ---- scenario panel
+  let panelKey = "";
+  function drawPanel() {
+    const c = panelP.ctx;
+    const W = 512;
+    const H = 820;
+    const pad = 28;
+    const tw = W - pad * 2;
+    const limit = sc.timeLimitSec;
+    const remaining = phase === "running" ? limit - t : phase === "won" || phase === "failed" ? limit - endTime : limit;
+    drawFrame(c, W, H);
+    c.textBaseline = "top";
+    c.textAlign = "left";
+    let y = pad + 4;
+    setFont(c, 700, 22);
+    c.fillStyle = CYAN;
+    c.fillText("SCENARIO", pad, y);
+    setFont(c, 600, 18);
+    c.fillStyle = CYAN_DIM;
+    c.textAlign = "right";
+    c.fillText(`STEP ${sc.step + 1}/${STEPS.length || 7}`, W - pad, y + 3);
+    c.textAlign = "left";
+    y += 34;
+    setFont(c, 700, 34);
+    c.fillStyle = WHITE;
+    for (const l of wrap(c, sc.title, tw).slice(0, 2)) {
+      c.fillText(l, pad, y);
+      y += 40;
+    }
+    setFont(c, 500, 21);
+    c.fillStyle = "rgba(225,245,250,0.6)";
+    c.fillText(STEPS[sc.step]?.title || "", pad, y + 2);
+    y += 36;
+
+    // timer
+    const frac = Math.max(0, Math.min(1, remaining / limit));
+    const timeCol = phase === "won" ? GREEN : phase === "failed" ? RED : remaining <= 8 ? RED : remaining <= 15 ? AMBER : WHITE;
+    setFont(c, 800, 72);
+    c.fillStyle = timeCol;
+    c.fillText(fmtClock(remaining), pad, y);
+    setFont(c, 600, 18);
+    c.fillStyle = CYAN_DIM;
+    c.textAlign = "right";
+    c.fillText(phase === "won" ? "SOLVED" : phase === "failed" ? "ENDED" : "REMAINING", W - pad, y + 46);
+    c.textAlign = "left";
+    y += 84;
+    c.fillStyle = "rgba(94,230,255,0.18)";
+    c.fillRect(pad, y, tw, 8);
+    c.fillStyle = timeCol;
+    c.fillRect(pad, y, tw * frac, 8);
+    y += 26;
+
+    // objectives
+    const req = sc.objectives.filter((o) => !o.bonus);
+    const nDone = req.filter((o) => ctx.done[o.id]).length;
+    setFont(c, 700, 18);
+    c.fillStyle = CYAN_DIM;
+    c.fillText("OBJECTIVES", pad, y);
+    c.textAlign = "right";
+    c.fillText(`${nDone}/${req.length}`, W - pad, y);
+    c.textAlign = "left";
+    y += 32;
+    for (const o of sc.objectives) {
+      const done = !!ctx.done[o.id];
+      const bx = pad;
+      const s = 26;
+      roundRect(c, bx, y + 1, s, s, 5);
+      if (done) {
+        c.fillStyle = GREEN;
+        c.fill();
+        c.strokeStyle = "#04202a";
+        c.lineWidth = 4;
+        c.beginPath();
+        c.moveTo(bx + 6, y + 14);
+        c.lineTo(bx + 11, y + 20);
+        c.lineTo(bx + 21, y + 7);
+        c.stroke();
+      } else {
+        c.strokeStyle = o.bonus ? AMBER : CYAN;
+        c.lineWidth = 2.5;
+        c.stroke();
+      }
+      setFont(c, done ? 500 : 600, 26);
+      c.fillStyle = done ? "rgba(160,235,190,0.8)" : WHITE;
+      const lines = wrap(c, o.label, tw - 44).slice(0, 2);
+      let ly = y;
+      for (const l of lines) {
+        c.fillText(l, bx + 40, ly);
+        ly += 31;
+      }
+      if (o.bonus) {
+        setFont(c, 700, 15);
+        c.fillStyle = AMBER;
+        c.fillText("BONUS", bx + 40, ly + 1);
+        ly += 20;
+      }
+      y = ly + 12;
+    }
+
+    // hint / brief line
+    const hint = hintId ? sc.objectives.find((o) => o.id === hintId)?.hint : "";
+    const text = hint || (phase === "won" ? "Patient stable." : phase === "failed" ? endReason : sc.brief);
+    const hy = Math.max(y + 8, 600);
+    const hh = H - hy - 22;
+    roundRect(c, pad - 8, hy, tw + 16, hh, 10);
+    c.fillStyle = hint ? "rgba(255,170,40,0.16)" : "rgba(94,230,255,0.1)";
+    c.fill();
+    c.fillStyle = hint ? AMBER : CYAN;
+    c.fillRect(pad - 8, hy, 5, hh);
+    setFont(c, 700, 16);
+    c.fillText(hint ? "HINT" : "BRIEF", pad + 6, hy + 12);
+    setFont(c, hint ? 700 : 500, 23);
+    c.fillStyle = hint ? AMBER : "rgba(225,245,250,0.85)";
+    let ty = hy + 38;
+    for (const l of wrap(c, text, tw - 14).slice(0, Math.floor((hh - 44) / 29))) {
+      c.fillText(l, pad + 6, ty);
+      ty += 29;
+    }
+    panelP.texture.needsUpdate = true;
+  }
+
+  // ---- center card (setup / brief / go / result)
+  let cardKey = "";
+  function cardSpec() {
+    if (phase === "setup") return { kind: "info", title: sc.title, big: "", body: "Preparing the room…" };
+    if (phase === "brief") {
+      const left = BRIEF_S - briefT;
+      return { kind: "info", title: sc.title, big: left <= 3 ? String(Math.max(1, Math.ceil(left))) : "", body: sc.brief, foot: left <= 3 ? "Starting…" : "Read the brief" };
+    }
+    if (phase === "running" && goFlash > 0) return { kind: "info", title: "", big: "GO", body: "" };
+    if (phase === "won") {
+      return { kind: "win", title: "PATIENT STABLE", big: "", body: resolveText(sc.debrief?.win, ctx), foot: `Solved in ${endTime.toFixed(1)}s` };
+    }
+    if (phase === "failed") {
+      return { kind: "fail", title: endReason || "FLATLINE", big: "", body: resolveText(sc.debrief?.fail, ctx), foot: "Patient lost" };
+    }
+    return null;
+  }
+  function drawCard(spec) {
+    const c = cardP.ctx;
+    const W = 768;
+    const H = 520;
+    const pad = 40;
+    const style =
+      spec.kind === "win"
+        ? { bg: "rgba(6,40,22,0.86)", edge: "rgba(62,207,122,0.7)", accent: GREEN }
+        : spec.kind === "fail"
+          ? { bg: "rgba(48,8,10,0.86)", edge: "rgba(255,77,79,0.7)", accent: RED }
+          : { bg: "rgba(4,30,40,0.84)" };
+    drawFrame(c, W, H, style);
+    c.textAlign = "center";
+    c.textBaseline = "top";
+    const accent = spec.kind === "win" ? GREEN : spec.kind === "fail" ? RED : CYAN;
+    let y = pad;
+    if (spec.title) {
+      setFont(c, 800, spec.kind === "info" ? 40 : 50);
+      c.fillStyle = spec.kind === "info" ? WHITE : accent;
+      for (const l of wrap(c, spec.title, W - pad * 2).slice(0, 2)) {
+        c.fillText(l, W / 2, y);
+        y += spec.kind === "info" ? 48 : 58;
+      }
+      y += 10;
+    }
+    if (spec.big) {
+      setFont(c, 900, spec.big === "GO" ? 200 : 150);
+      c.fillStyle = accent;
+      c.textBaseline = "middle";
+      c.fillText(spec.big, W / 2, spec.title ? H - 130 : H / 2);
+      c.textBaseline = "top";
+    }
+    if (spec.body) {
+      setFont(c, 500, 30);
+      c.fillStyle = "rgba(235,248,252,0.92)";
+      const maxLines = spec.big ? 3 : 7;
+      for (const l of wrap(c, spec.body, W - pad * 2).slice(0, maxLines)) {
+        c.fillText(l, W / 2, y);
+        y += 38;
+      }
+    }
+    if (spec.foot && !spec.big) {
+      setFont(c, 700, 24);
+      c.fillStyle = accent;
+      c.textBaseline = "bottom";
+      c.fillText(spec.foot, W / 2, H - 30);
+    } else if (spec.foot) {
+      setFont(c, 600, 20);
+      c.fillStyle = CYAN_DIM;
+      c.textBaseline = "bottom";
+      c.fillText(spec.foot, W / 2, H - 22);
+    }
+    cardP.texture.needsUpdate = true;
+  }
+
+  // ---- alert
+  let alertKey = "";
+  function drawAlert(a) {
+    const c = alertP.ctx;
+    const W = 640;
+    const H = 190;
+    drawFrame(c, W, H, { bg: "rgba(90,6,10,0.9)", edge: "rgba(255,90,90,0.9)", accent: "#ff6b6b" });
+    c.textAlign = "center";
+    c.textBaseline = "top";
+    setFont(c, 800, 30);
+    c.fillStyle = WHITE;
+    c.fillText(a.title || "", W / 2, 20);
+    setFont(c, 900, 84);
+    c.fillStyle = "#ffd2d2";
+    c.fillText(a.big || "", W / 2, 54);
+    setFont(c, 600, 20);
+    c.fillStyle = "rgba(255,230,230,0.85)";
+    c.textBaseline = "bottom";
+    c.fillText(a.sub || "", W / 2, H - 14);
+    alertP.texture.needsUpdate = true;
+  }
+
+  function hideHud() {
+    for (const m of planes) m.visible = false;
+  }
+
+  function tickHud(dt) {
+    if (phase === "idle" || !sc || !ctx) {
+      hideHud();
+      return;
+    }
+    const L = arView?.getLayout?.();
+    const a = arView?.getHudAlpha?.() ?? 0;
+    if (!L || a <= 0) {
+      hideHud();
+      return;
+    }
+    layoutHud(L);
+
+    // panel: redraw when what it shows changes
+    const limit = sc.timeLimitSec;
+    const rem = phase === "running" ? limit - t : limit;
+    const pk = [phase, fmtClock(rem), Math.floor(rem) <= 8 ? 1 : 0, Object.keys(ctx.done).join(","), hintId, endReason].join("|");
+    if (pk !== panelKey) {
+      panelKey = pk;
+      drawPanel();
+    }
+    panelP.material.opacity = a;
+    panelP.mesh.visible = true;
+
+    if (vitalsMesh) {
+      if (vitals?.changed) vitalsTex.needsUpdate = true;
+      vitalsMesh.material.opacity = a * 0.95;
+      vitalsMesh.visible = true;
+    }
+
+    const spec = cardSpec();
+    if (spec) {
+      const ck = JSON.stringify(spec);
+      if (ck !== cardKey) {
+        cardKey = ck;
+        drawCard(spec);
+      }
+      const fade = phase === "running" ? Math.min(1, goFlash / 0.3) : 1;
+      cardP.material.opacity = a * fade;
+      cardP.mesh.visible = true;
+    } else cardP.mesh.visible = false;
+
+    let al = null;
+    if (phase === "running" && typeof sc.alert === "function" && lastState) {
+      try {
+        al = sc.alert(lastState, ctx);
+      } catch {
+        al = null;
+      }
+    }
+    if (al && !(goFlash > 0)) {
+      const ak = JSON.stringify(al);
+      if (ak !== alertKey) {
+        alertKey = ak;
+        drawAlert(al);
+      }
+      alertP.material.opacity = a * (0.8 + 0.2 * Math.sin(t * 14));
+      alertP.mesh.visible = true;
+    } else alertP.mesh.visible = false;
+    void dt;
+  }
+
+  // ---------------------------------------------------------------- engine
+  function progress() {
+    const req = sc.objectives.filter((o) => !o.bonus);
+    const bonus = sc.objectives.filter((o) => o.bonus);
+    const r = req.filter((o) => ctx.done[o.id]).length;
+    const b = bonus.filter((o) => ctx.done[o.id]).length;
+    return Math.min(1, (r + 0.5 * b) / Math.max(1, req.length));
+  }
+
+  function evaluate(state) {
+    if (phase !== "running" || !state) return;
+    ctx.t = t;
+    for (const o of sc.objectives) {
+      if (ctx.done[o.id]) continue;
+      let ok = false;
+      try {
+        ok = !!o.done(state, ctx);
+      } catch {
+        ok = false;
+      }
+      if (ok) {
+        ctx.done[o.id] = true;
+        ctx.doneAt[o.id] = t;
+        idleT = 0;
+        if (hintId === o.id) hintId = null;
+      }
+    }
+    let failed = false;
+    try {
+      failed = sc.failIf ? sc.failIf(state, ctx) : false;
+    } catch {
+      failed = false;
+    }
+    if (failed) return end(false, typeof failed === "string" ? failed : "");
+    if (sc.objectives.filter((o) => !o.bonus).every((o) => ctx.done[o.id])) return end(true);
+    if (t >= sc.timeLimitSec) return end(false, "Time's up");
+  }
+
+  function end(won, reason) {
+    phase = won ? "won" : "failed";
+    endTime = t;
+    endReason = reason || "";
+    hintId = null;
+    safeVitals((v) => v.set(won ? STABLE : FLATLINE));
+    syncDom();
+  }
+
+  function seen(state) {
+    if (!state) return;
+    const m = maxLogId(state);
+    if (m > seenLogMax) {
+      seenLogMax = m;
+      if (phase === "running") {
+        idleT = 0;
+        hintId = null;
+      }
+    }
+  }
+
+  async function waitRobotIdle(myToken) {
+    const until = Date.now() + SETUP_IDLE_TIMEOUT_MS;
+    while (Date.now() < until) {
+      if (myToken !== token) return;
+      const s = await getState();
+      seen(s);
+      if (!s?.robot?.currentTask && s?.robot?.status !== "busy") return;
+      await sleep(150);
+    }
+  }
+
+  async function runCommands(list, myToken, waitIdle) {
+    for (const cmd of list || []) {
+      if (myToken !== token) return;
+      const res = await post(cmd.type, cmd.args || {});
+      seen(res?.state);
+      if (!res?.ok) console.warn(`[or] scenario setup ${cmd.type}: ${res?.message}`);
+      if (waitIdle && /^robot\.(hand|return)_instrument$/.test(cmd.type)) await waitRobotIdle(myToken);
+    }
+  }
+
+  async function start(id) {
+    try {
+      const next = getScenario(id);
+      if (!next) return;
+      const myToken = ++token;
+      safeVitals((v) => v.audio.enable()); // first: still inside the click's user gesture
+      sc = next;
+      ctx = { t: 0, logMark: 0, done: {}, doneAt: {}, mem: {}, isCT };
+      t = 0;
+      briefT = 0;
+      goFlash = 0;
+      idleT = 0;
+      hintId = null;
+      endReason = "";
+      panelKey = cardKey = alertKey = "";
+      phase = "setup";
+      menuOpen = false;
+      showMessage("");
+      syncDom();
+      try {
+        arView?.setOverride?.({ view: "surgeon", stepIndex: sc.step, panels: { steps: false, diagram: false }, suggested: null });
+      } catch (e) {
+        console.warn("[or] scenario override failed", e);
+      }
+      safeVitals((v) => {
+        v.set(STABLE);
+        v.showInRoom?.(true);
+      });
+
+      try {
+        const res = await post("system.reset_all");
+        seen(res?.state);
+        if (myToken !== token) return;
+        await sleep(250); // let the scene settle the reset before the arm moves again
+        await runCommands(sc.setup, myToken, true);
+      } catch (e) {
+        if (myToken !== token) return;
+        if (!(e instanceof ServerDown)) console.warn("[or] scenario setup failed", e);
+        stop();
+        menuOpen = true;
+        showMessage(e instanceof ServerDown ? OFFLINE_MSG : "Scenario setup failed.");
+        syncDom();
+        return;
+      }
+      if (myToken !== token) return;
+      phase = "brief";
+      briefT = 0;
+    } catch (e) {
+      console.warn("[or] scenario start failed", e);
+    }
+  }
+
+  function go() {
+    const myToken = token;
+    phase = "running";
+    t = 0;
+    goFlash = GO_FLASH_S;
+    ctx.logMark = Math.max(seenLogMax, maxLogId(lastState));
+    if (sc.onGo?.length) {
+      runCommands(sc.onGo, myToken, false).catch((e) => {
+        if (myToken !== token) return;
+        stop();
+        menuOpen = true;
+        showMessage(e instanceof ServerDown ? OFFLINE_MSG : "Scenario setup failed.");
+        syncDom();
+      });
+    }
+  }
+
+  function stop() {
+    try {
+      token++;
+      phase = "idle";
+      hintId = null;
+      hideHud();
+      try {
+        arView?.setOverride?.(null);
+      } catch (e) {
+        console.warn("[or] scenario override clear failed", e);
+      }
+      safeVitals((v) => {
+        v.set(STABLE);
+        v.audio.disable();
+      });
+      syncDom();
+    } catch (e) {
+      console.warn("[or] scenario stop failed", e);
+    }
+  }
+
+  function update(state) {
+    try {
+      lastState = state;
+      seen(state);
+      evaluate(state);
+    } catch (e) {
+      console.warn("[or] scenario update failed", e);
+    }
+  }
+
+  function tick(dt) {
+    try {
+      dt = Math.min(Math.max(Number(dt) || 0, 0), 0.25);
+      if (phase === "brief") {
+        briefT += dt;
+        if (briefT >= BRIEF_S) go();
+      } else if (phase === "running") {
+        t += dt;
+        goFlash = Math.max(0, goFlash - dt);
+        idleT += dt;
+        if (idleT >= IDLE_HINT_S && !hintId) {
+          const next = sc.objectives.find((o) => !ctx.done[o.id] && !o.bonus) || sc.objectives.find((o) => !ctx.done[o.id]);
+          if (next?.hint) hintId = next.id;
+        }
+        evaluate(lastState);
+        if (phase === "running") {
+          let target = null;
+          try {
+            target = sc.vitals?.(t, progress(), ctx);
+          } catch {
+            target = null;
+          }
+          if (target) safeVitals((v) => v.set(target));
+        }
+      }
+      tickHud(dt);
+    } catch (e) {
+      if (!tick._warned) {
+        tick._warned = true;
+        console.warn("[or] scenario tick failed", e);
+      }
+    }
+  }
+
+  syncDom();
+  return { update, tick, start, stop };
+}

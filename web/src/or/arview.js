@@ -23,12 +23,12 @@ const PANEL_FADE_S = 0.3;
 const HUD_D = 1; // HUD plane distance in front of the camera
 const HIDE_HEAD_DIST = 0.45;
 
-const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
-const CYAN = "#5ee6ff";
-const CYAN_DIM = "rgba(94,230,255,0.55)";
-const WHITE = "#eefaff";
-const AMBER = "#ffbf47";
-const BG = "rgba(4,30,40,0.74)";
+export const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+export const CYAN = "#5ee6ff";
+export const CYAN_DIM = "rgba(94,230,255,0.55)";
+export const WHITE = "#eefaff";
+export const AMBER = "#ffbf47";
+export const BG = "rgba(4,30,40,0.74)";
 
 function ease(t) {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -39,7 +39,7 @@ function approach(cur, target, dt, s) {
   return cur < target ? Math.min(target, cur + step) : Math.max(target, cur - step);
 }
 
-function makeCanvasPlane(cw, ch, renderOrder) {
+export function makeCanvasPlane(cw, ch, renderOrder) {
   const canvas = document.createElement("canvas");
   canvas.width = cw;
   canvas.height = ch;
@@ -62,7 +62,7 @@ function makeCanvasPlane(cw, ch, renderOrder) {
   return { canvas, ctx, texture, material, mesh, aspect: cw / ch };
 }
 
-function roundRect(ctx, x, y, w, h, r) {
+export function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
   ctx.arcTo(x + w, y, x + w, y + h, r);
@@ -73,15 +73,16 @@ function roundRect(ctx, x, y, w, h, r) {
 }
 
 // Holographic panel frame: translucent fill, thin cyan edge, brighter corner brackets.
-function drawFrame(ctx, w, h) {
+// `style` ({ bg, edge, accent }) recolors it, e.g. for the scenario win/fail cards.
+export function drawFrame(ctx, w, h, style) {
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   roundRect(ctx, 3, 3, w - 6, h - 6, 14);
-  ctx.fillStyle = BG;
+  ctx.fillStyle = style?.bg || BG;
   ctx.fill();
   ctx.lineWidth = 2;
-  ctx.strokeStyle = "rgba(94,230,255,0.55)";
+  ctx.strokeStyle = style?.edge || "rgba(94,230,255,0.55)";
   ctx.stroke();
-  ctx.strokeStyle = CYAN;
+  ctx.strokeStyle = style?.accent || CYAN;
   ctx.lineWidth = 4;
   const L = 26;
   for (const [x, y, dx, dy] of [[4, 4, 1, 1], [w - 4, 4, -1, 1], [4, h - 4, 1, -1], [w - 4, h - 4, -1, -1]]) {
@@ -93,11 +94,11 @@ function drawFrame(ctx, w, h) {
   }
 }
 
-function setFont(ctx, weight, size) {
+export function setFont(ctx, weight, size) {
   ctx.font = `${weight} ${size}px ${FONT}`;
 }
 
-function wrap(ctx, text, maxW) {
+export function wrap(ctx, text, maxW) {
   const words = String(text || "").split(/\s+/).filter(Boolean);
   const lines = [];
   let line = "";
@@ -112,7 +113,7 @@ function wrap(ctx, text, maxW) {
   return lines;
 }
 
-function ellipsize(ctx, text, maxW) {
+export function ellipsize(ctx, text, maxW) {
   let s = String(text || "");
   if (ctx.measureText(s).width <= maxW) return s;
   while (s.length > 1 && ctx.measureText(s + "…").width > maxW) s = s.slice(0, -1);
@@ -141,6 +142,11 @@ export function createARView(stage, instruments, manifest, procedure) {
   let study = null;
   let sliceIdx = 0;
   let instLoc = {}; // name -> location
+  let lastState = null;
+  // Local override (scenario mode): { view?, stepIndex?, panels?: {steps,scan,diagram}, suggested?: name|null }.
+  // Any key present wins over server state; setOverride(null) hands control back to state.
+  let override = null;
+  let suggestedOverride; // undefined = the step's instrument, null = none
 
   // ---------------------------------------------------------------- camera
   // phase: room | in | surgeon | hudOut | out | hold
@@ -323,6 +329,7 @@ export function createARView(stage, instruments, manifest, procedure) {
   hud.add(vig.mesh);
 
   let layoutKey = "";
+  let layoutInfo = null; // last computed HUD rects (HUD-plane units, camera space), for add-on panels
   function layout() {
     const key = `${camera.aspect.toFixed(4)}|${camera.fov.toFixed(3)}`;
     if (key === layoutKey) return;
@@ -364,6 +371,18 @@ export function createARView(stage, instruments, manifest, procedure) {
     // chip: top center, above the tray
     const wC = Math.min(0.5 * halfW, 0.7 * halfH);
     place(chipP, wC, wC / chipP.aspect, 0, halfH - m - wC / chipP.aspect / 2);
+    layoutInfo = {
+      key,
+      halfW,
+      halfH,
+      m,
+      gap,
+      d: HUD_D,
+      steps: { cx: -halfW + m + wL / 2, top: halfH - m, w: wL },
+      scan: { cx: xR, cy: top - hS / 2, w: wR, h: hS },
+      diagram: { cx: xR, cy: top - hS - gap - hD / 2, w: wR, h: hD },
+      chip: { cx: 0, cy: halfH - m - wC / chipP.aspect / 2, w: wC, h: wC / chipP.aspect },
+    };
     stepsDirty = true; // re-crop the steps plane to its content after a relayout
   }
 
@@ -693,7 +712,7 @@ export function createARView(stage, instruments, manifest, procedure) {
       mover.visible = arrow.visible = true;
     } else mover.visible = arrow.visible = false;
 
-    const sName = steps[stepIndex]?.instrument;
+    const sName = suggestedOverride === undefined ? steps[stepIndex]?.instrument : suggestedOverride;
     const sMesh = !moving && sName ? instruments?.meshes?.[sName] : null;
     const onTray = sMesh && (instLoc[sName] || "tray") === "tray";
     if (onTray && a > 0) {
@@ -795,23 +814,29 @@ export function createARView(stage, instruments, manifest, procedure) {
 
   // ---------------------------------------------------------------- update
   function update(state) {
+    lastState = state;
+    apply(state);
+  }
+
+  function apply(state) {
     try {
       const ar = state?.ar || {};
-      const surgeon = ar.view === "surgeon";
+      const o = override || {};
+      const surgeon = (o.view !== undefined ? o.view : ar.view) === "surgeon";
       if (surgeon !== wantSurgeon) {
         wantSurgeon = surgeon;
         if (surgeon) enterSurgeon();
         else leaveSurgeon();
       }
 
-      const p = ar.panels || {};
+      const p = { ...(ar.panels || {}), ...(o.panels || {}) };
       panelsWanted = {
         steps: p.steps !== false,
         scan: p.scan !== false,
         diagram: p.diagram !== false,
       };
 
-      const raw = Math.round(Number(state?.procedure?.stepIndex));
+      const raw = Math.round(Number(o.stepIndex !== undefined ? o.stepIndex : state?.procedure?.stepIndex));
       const idx = steps.length ? Math.min(steps.length - 1, Math.max(0, Number.isFinite(raw) ? raw : 0)) : 0;
       if (idx !== stepIndex) {
         stepIndex = idx;
@@ -844,5 +869,23 @@ export function createARView(stage, instruments, manifest, procedure) {
     }
   }
 
-  return { update, tick };
+  function setOverride(o) {
+    try {
+      override = o && typeof o === "object" ? { ...o } : null;
+      suggestedOverride = override && "suggested" in override ? override.suggested || null : undefined;
+      tagKey = "";
+      apply(lastState || {});
+    } catch (e) {
+      console.warn("[or] ar setOverride failed", e);
+    }
+  }
+
+  return {
+    update,
+    tick,
+    setOverride,
+    hud, // camera-parented group; add-on panels go here at z = -layout.d
+    getHudAlpha: () => hudAlpha,
+    getLayout: () => (hud.visible ? layoutInfo : null),
+  };
 }

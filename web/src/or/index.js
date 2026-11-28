@@ -5,6 +5,8 @@ import { createArm } from "./arm.js";
 import { createOverlay } from "./overlay.js";
 import { createMonitor } from "./monitor.js";
 import { createARView } from "./arview.js";
+import { createVitals } from "./vitals.js";
+import { createScenarioRunner } from "./scenario.js";
 import procedure from "../../../shared/procedure.json";
 import { INSTRUMENT_NAMES } from "./constants.js";
 
@@ -87,6 +89,33 @@ export function createOR(containerEl, manifest) {
       arView?.tick(dt);
     } catch (e) {
       console.warn("[or] ar view tick failed", e);
+    }
+  });
+
+  let vitals = null;
+  try {
+    vitals = createVitals(stage);
+  } catch (e) {
+    console.warn("[or] vitals init failed", e);
+  }
+  stage.onFrame((dt) => {
+    try {
+      vitals?.tick(dt);
+    } catch (e) {
+      console.warn("[or] vitals tick failed", e);
+    }
+  });
+  let scenarios = null;
+  try {
+    scenarios = createScenarioRunner({ stage, arView, vitals, containerEl, manifest });
+  } catch (e) {
+    console.warn("[or] scenario init failed", e);
+  }
+  stage.onFrame((dt) => {
+    try {
+      scenarios?.tick(dt);
+    } catch (e) {
+      console.warn("[or] scenario tick failed", e);
     }
   });
 
@@ -286,6 +315,11 @@ export function createOR(containerEl, manifest) {
       arView?.update(state);
     } catch (e) {
       console.warn("[or] ar view update failed", e);
+    }
+    try {
+      scenarios?.update(state);
+    } catch (e) {
+      console.warn("[or] scenario update failed", e);
     }
     try {
       if (!state || !state.robot) return;
