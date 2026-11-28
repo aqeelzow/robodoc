@@ -52,12 +52,24 @@ export const inHand = (state, name) => at(state, name) === "surgeon";
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 
 // ------------------------------------------------------------------ bleed
-const BLEED_RATE = 1 / 65; // severity per second while bleeding (0.08 -> collapse 0.85 in ~50s)
+const BLEED_RATE = 1 / 125; // severity per second while bleeding (0.08 -> collapse 0.85 in ~95s)
 const RECOVER_RATE = 1 / 9;
 const COLLAPSE = 0.85;
 
+// First click on the blood or the artery: you've found the bleed.
+function findAction(ctx) {
+  return {
+    action: "find the bleed",
+    allowed: true,
+    latch: "find",
+    run() {
+      return "Found it: the cystic artery is bleeding. Get the suction.";
+    },
+  };
+}
+
 function clampAction(s, ctx) {
-  if (!ctx.done.find) return { action: "apply clamp", allowed: false, why: "Find the bleed first: look straight at it" };
+  if (!ctx.acted.find) return findAction(ctx);
   if (!ctx.acted.suction) return { action: "apply clamp", allowed: false, why: "You can't see the vessel: suction the blood first" };
   if (!inHand(s, "hemostat")) return { action: "apply clamp (needs hemostat in hand)", allowed: false, why: "Ask the robot for the hemostat (clamp) first" };
   return {
@@ -73,7 +85,7 @@ function clampAction(s, ctx) {
 }
 
 function suctionAction(s, ctx) {
-  if (!ctx.done.find) return { action: "suction the blood", allowed: false, why: "Find the bleed first: look straight at it" };
+  if (!ctx.acted.find) return findAction(ctx);
   if (!inHand(s, "suction")) return { action: "suction the blood (needs suction in hand)", allowed: false, why: "Ask the robot for the suction first" };
   return {
     action: ctx.acted.suction ? "suction again" : "suction the blood",
@@ -96,11 +108,11 @@ export const SCENARIOS = [
     id: "bleed",
     title: "Bleed in Calot's triangle",
     blurb: "Cystic artery bleed. Find it, clear it and clamp it before the patient crashes.",
-    brief: "The cystic artery is bleeding. Find the bleed, get the suction and clear the blood, then get the clamp and clamp the artery. Drag to look, click to act, speak to the robot.",
+    brief: "The cystic artery is bleeding. Click the blood to find the bleed, get the suction and clear the blood, then get the clamp and clamp the artery. Drag to look, click to act, speak to the robot.",
     step: 3,
     setup: [],
     onGo: [],
-    timeLimitSec: 80,
+    timeLimitSec: 150,
     goWorld(w, ctx) {
       ctx.mem.bleed = 1;
     },
@@ -108,10 +120,10 @@ export const SCENARIOS = [
     objectives: [
       {
         id: "find",
-        kind: "look",
-        label: "Find the bleed in the field",
-        look: ["bleed", "cysticArtery"],
-        hint: "Look at the surgical field (lower left) and center the spurting vessel in view",
+        kind: "act",
+        label: "Find the bleed: click the blood",
+        act: "find",
+        hint: "Click the blood in the surgical field (lower left)",
       },
       {
         id: "getSuction",
