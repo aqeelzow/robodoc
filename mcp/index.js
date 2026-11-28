@@ -76,7 +76,7 @@ export function cleanArgs(tool, raw) {
     let value = input[key];
     if (value === undefined || value === null || value === "") continue;
 
-    if (key === "instrument" && typeof value === "string") {
+    if ((key === "instrument" || key === "give" || key === "take") && typeof value === "string") {
       const k = value.trim().toLowerCase().replace(/[\s-]+/g, "_");
       value = INSTRUMENT_SYNONYMS[k] || k;
     }

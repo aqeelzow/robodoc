@@ -91,6 +91,7 @@ function readBody(req) {
 export function createApp({
   manifest,
   timeoutMs = Number(process.env.TASK_TIMEOUT_MS ?? 6000),
+  swapTimeoutMs = process.env.SWAP_TIMEOUT_MS != null ? Number(process.env.SWAP_TIMEOUT_MS) : Math.round(timeoutMs * 5 / 3),
   now,
   initial = process.env.INITIAL_STATE === "fixture" ? "fixture" : "clean",
   quiet = false,
@@ -120,6 +121,11 @@ export function createApp({
     }
   }
 
+  // Auto-complete fallback per action: a swap is two handoffs in one motion, so it gets longer.
+  function timeoutFor(task) {
+    return task.action === "swap" ? swapTimeoutMs : timeoutMs;
+  }
+
   function arm(task) {
     disarm();
     armedId = task.id;
@@ -129,8 +135,8 @@ export function createApp({
       timer = null;
       const result = store.complete(task.id, "timeout");
       if (!quiet) console.log(`[timeout] ${result.ok ? "ok" : "no"} ${result.message}`);
-      broadcast(result);
-    }, timeoutMs);
+      settle(result); // arms the timer again if a queued job just started
+    }, timeoutFor(task));
   }
 
   function settle(result) {

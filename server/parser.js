@@ -1,4 +1,4 @@
-import { COMMAND, findInstrument, normalizePhrase } from "../shared/commands.js";
+import { COMMAND, INSTRUMENT_ALIASES, findInstrument, normalizePhrase } from "../shared/commands.js";
 
 const NUMBER_WORDS = {
   one: 1,
@@ -51,6 +51,55 @@ function regionIn(text) {
     if (text.includes(phrase)) return id;
   }
   return null;
+}
+
+/** Every instrument mention in order of appearance: [{ id, at }]. Longer aliases claim their words first. */
+function instrumentMentions(text) {
+  const taken = new Array(text.length).fill(false);
+  const found = [];
+  for (const [alias, id] of INSTRUMENT_ALIASES) {
+    const re = new RegExp(String.raw`\b${alias}\b`, "g");
+    for (const m of text.matchAll(re)) {
+      const end = m.index + alias.length;
+      if (taken.slice(m.index, end).some(Boolean)) continue;
+      taken.fill(true, m.index, end);
+      found.push({ id, at: m.index });
+    }
+  }
+  return found.sort((a, b) => a.at - b.at);
+}
+
+const TAKE_VERB = "take back|give back|put back|take|return|done with|finished with";
+const GIVE_VERB = "hand|give|pass|gimme|need|get|grab";
+const VERBS = new RegExp(String.raw`\b(${TAKE_VERB}|${GIVE_VERB})\b`, "g");
+const TAKE_ONLY = new RegExp(String.raw`^(${TAKE_VERB})$`);
+
+/**
+ * One instrument in, one out, in the same breath. Returns { give, take } or null.
+ *   "swap the hemostat for the suction"  -> take hemostat, give suction
+ *   "hand me the suction and take the hemostat", "take the clamp, give me the suction"
+ */
+function parseSwap(phrase) {
+  const mentions = instrumentMentions(phrase);
+  if (mentions.length !== 2 || mentions[0].id === mentions[1].id) return null;
+
+  const traded = phrase.match(/\b(swap|trade|switch|exchange)\b.*\bfor\b/);
+  if (traded) {
+    const forAt = phrase.indexOf(" for ", traded.index);
+    if (mentions[0].at < forAt && mentions[1].at > forAt) return { give: mentions[1].id, take: mentions[0].id };
+  }
+
+  // Each mention belongs to the closest verb before it.
+  const verbs = [...phrase.matchAll(VERBS)].map((m) => ({ at: m.index, take: TAKE_ONLY.test(m[1]) }));
+  let give = null;
+  let take = null;
+  for (const mention of mentions) {
+    const verb = verbs.filter((v) => v.at < mention.at).at(-1);
+    if (!verb) return null;
+    if (verb.take) take = take ?? mention.id;
+    else give = give ?? mention.id;
+  }
+  return give && take ? { give, take } : null;
 }
 
 /**
@@ -156,13 +205,17 @@ export function parseCommand(text) {
     return { type: COMMAND.PAN, args };
   }
 
-  if (/\b(return|put back|take back|give back)\b/.test(phrase)) {
-    const instrument = findInstrument(phrase);
+  const swapped = parseSwap(phrase);
+  if (swapped) return { type: COMMAND.SWAP_INSTRUMENT, args: swapped };
+
+  if (/\b(return|put back|take back|give back)\b/.test(phrase) || /\btake\b.*\bback\b/.test(phrase)) {
+    const instrument = instrumentMentions(phrase)[0]?.id ?? findInstrument(phrase);
     if (instrument) return { type: COMMAND.RETURN_INSTRUMENT, args: { instrument } };
   }
 
   if (/\b(hand|give|pass|gimme|need)\b/.test(phrase)) {
-    const instrument = findInstrument(phrase);
+    // first one named; for "the suction and the clamp" VoiceOS calls the tool twice and the arm queues them
+    const instrument = instrumentMentions(phrase)[0]?.id ?? findInstrument(phrase);
     if (instrument) return { type: COMMAND.HAND_INSTRUMENT, args: { instrument } };
   }
 

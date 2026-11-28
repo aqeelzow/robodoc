@@ -60,7 +60,7 @@ test("clean state starts with every instrument on the tray and no scan", () => {
   }
 });
 
-test("robot hands, rejects a second request, then completes", () => {
+test("robot hands, queues a second request, then completes and starts it", () => {
   const subject = store();
   const handed = dispatch(subject, COMMAND.HAND_INSTRUMENT, { instrument: "scalpel" }, "voice");
   assert.equal(handed.ok, true);
@@ -70,18 +70,28 @@ test("robot hands, rejects a second request, then completes", () => {
   assert.equal(handed.state.robot.pose, "above_slot_0");
   assert.equal(handed.state.robot.currentTask.action, "hand");
 
-  const rejected = dispatch(subject, COMMAND.HAND_INSTRUMENT, { instrument: "forceps" });
-  assert.equal(rejected.ok, false);
-  assert.equal(rejected.message, "Still handing the scalpel, ask again in a moment.");
-  assert.equal(rejected.state.instruments.forceps.location, "tray");
+  const queued = dispatch(subject, COMMAND.HAND_INSTRUMENT, { instrument: "forceps" });
+  assert.equal(queued.ok, true);
+  assert.equal(queued.message, "Queued: hand the forceps after the scalpel.");
+  assert.equal(queued.state.instruments.forceps.location, "tray");
+  assert.deepEqual(queued.state.robot.queue, [{ action: "hand", instrument: "forceps" }]);
 
   const done = subject.complete(handed.task.id);
   assert.equal(done.ok, true);
-  assert.equal(done.message, "Scalpel is with the surgeon.");
+  assert.equal(done.message, "Scalpel is with the surgeon. Handing forceps to surgeon.");
   assert.equal(done.state.instruments.scalpel.location, "surgeon");
-  assert.equal(done.state.robot.status, "idle");
-  assert.equal(done.state.robot.pose, "home");
-  assert.equal(done.state.robot.currentTask, null);
+  assert.equal(done.state.instruments.forceps.location, "moving");
+  assert.equal(done.state.robot.status, "busy");
+  assert.equal(done.state.robot.currentTask.instrument, "forceps");
+  assert.notEqual(done.state.robot.currentTask.id, handed.task.id);
+  assert.deepEqual(done.state.robot.queue, []);
+  assert.equal(done.task.id, done.state.robot.currentTask.id);
+
+  const last = subject.complete(done.task.id);
+  assert.equal(last.message, "Forceps are with the surgeon.");
+  assert.equal(last.state.robot.status, "idle");
+  assert.equal(last.state.robot.pose, "home");
+  assert.equal(last.state.robot.currentTask, null);
 
   const again = dispatch(subject, COMMAND.HAND_INSTRUMENT, { instrument: "scalpel" });
   assert.equal(again.ok, false);
@@ -162,10 +172,180 @@ test("return is the mirror of hand", () => {
   assert.equal(returning.message, "Returning retractor to the tray.");
   assert.equal(returning.state.instruments.retractor.location, "moving");
   const rejected = dispatch(subject, COMMAND.RETURN_INSTRUMENT, { instrument: "retractor" });
-  assert.equal(rejected.message, "Still returning the retractor, ask again in a moment.");
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.message, "The retractor is already going back to the tray.");
   const done = subject.complete(returning.task.id);
   assert.equal(done.message, "Retractor is back on the tray.");
   assert.equal(done.state.instruments.retractor.location, "tray");
+});
+
+function handed(subject, instrument) {
+  const result = dispatch(subject, COMMAND.HAND_INSTRUMENT, { instrument });
+  subject.complete(result.task.id);
+}
+
+test("swap hands one instrument and takes another back in one task", () => {
+  const subject = store();
+  handed(subject, "clamp");
+  const swapped = dispatch(subject, COMMAND.SWAP_INSTRUMENT, { give: "suction", take: "clamp" }, "voice");
+  assert.equal(swapped.ok, true);
+  assert.equal(swapped.message, "Handing suction and taking back the hemostat.");
+  const task = swapped.state.robot.currentTask;
+  assert.equal(task.action, "swap");
+  assert.equal(task.instrument, "suction");
+  assert.equal(task.take, "hemostat");
+  assert.equal(swapped.state.robot.status, "busy");
+  assert.equal(swapped.state.robot.pose, "above_slot_6");
+  assert.equal(swapped.state.instruments.suction.location, "moving");
+  assert.equal(swapped.state.instruments.hemostat.location, "surgeon");
+  assert.equal(
+    dispatch(subject, COMMAND.COUNT_INSTRUMENTS).message,
+    "5 of 7 on the tray. Suction is on the way to the surgeon, and the hemostat is coming back.",
+  );
+
+  const done = subject.complete(task.id);
+  assert.equal(done.message, "Suction is with the surgeon. Hemostat is back on the tray.");
+  assert.equal(done.state.instruments.suction.location, "surgeon");
+  assert.equal(done.state.instruments.hemostat.location, "tray");
+  assert.equal(done.state.robot.status, "idle");
+  assert.equal(done.state.robot.currentTask, null);
+});
+
+test("swap preconditions each get a short spoken reason", () => {
+  const subject = store();
+  handed(subject, "hemostat");
+  handed(subject, "scalpel");
+  const cases = [
+    [{ give: "suction" }, "Tell me which instrument to hand and which to take back."],
+    [{ give: "spoon", take: "hemostat" }, "I don't have a spoon on the tray."],
+    [{ give: "suction", take: "spoon" }, "I don't know a spoon."],
+    [{ give: "scalpel", take: "hemostat" }, "The scalpel is already with you."],
+    [{ give: "suction", take: "forceps" }, "The forceps are already on the tray."],
+    [{ give: "hemostat", take: "clamp" }, "I can't hand you and take back the same instrument."],
+  ];
+  for (const [args, message] of cases) {
+    const result = dispatch(subject, COMMAND.SWAP_INSTRUMENT, args);
+    assert.equal(result.ok, false, JSON.stringify(args));
+    assert.equal(result.message, message);
+    assert.equal(result.state.robot.status, "idle");
+  }
+});
+
+test("stop mid-swap puts the outgoing instrument back and resume restarts the swap", () => {
+  const subject = store();
+  handed(subject, "hemostat");
+  dispatch(subject, COMMAND.SWAP_INSTRUMENT, { give: "suction", take: "hemostat" });
+  const stopped = dispatch(subject, COMMAND.STOP);
+  assert.equal(stopped.message, "Stopped. The suction is back on the tray.");
+  assert.equal(stopped.state.instruments.suction.location, "tray");
+  assert.equal(stopped.state.instruments.hemostat.location, "surgeon");
+  assert.deepEqual(stopped.state.robot.stoppedTask, { action: "swap", instrument: "suction", take: "hemostat" });
+
+  const resumed = dispatch(subject, COMMAND.RESUME);
+  assert.equal(resumed.message, "Resuming. Handing suction and taking back the hemostat.");
+  assert.equal(resumed.state.robot.currentTask.action, "swap");
+  assert.equal(resumed.state.robot.currentTask.take, "hemostat");
+
+  // if the take instrument went back meanwhile, resume doesn't restart a swap that no longer makes sense
+  dispatch(subject, COMMAND.STOP);
+  dispatch(subject, COMMAND.RETURN_INSTRUMENT, { instrument: "hemostat" });
+  const returning = subject.getState().robot.currentTask;
+  subject.complete(returning.id);
+  dispatch(subject, COMMAND.HAND_INSTRUMENT, { instrument: "scalpel" });
+  dispatch(subject, COMMAND.STOP);
+  assert.equal(dispatch(subject, COMMAND.RESUME).message, "Resuming. Handing scalpel to surgeon.");
+});
+
+test("queue runs jobs in order and validates against the projected end state", () => {
+  const subject = store();
+  const first = dispatch(subject, COMMAND.HAND_INSTRUMENT, { instrument: "suction" });
+  assert.equal(dispatch(subject, COMMAND.HAND_INSTRUMENT, { instrument: "clamp" }).message, "Queued: hand the hemostat after the suction.");
+  // already promised to the surgeon by the running task / the queue
+  assert.equal(dispatch(subject, COMMAND.HAND_INSTRUMENT, { instrument: "suction" }).message, "The suction is already on the way to you.");
+  assert.equal(dispatch(subject, COMMAND.HAND_INSTRUMENT, { instrument: "hemostat" }).message, "The hemostat is already on the way to you.");
+  // valid only because the suction will be with the surgeon by then
+  const swapQueued = dispatch(subject, COMMAND.SWAP_INSTRUMENT, { give: "scissors", take: "suction" });
+  assert.equal(swapQueued.message, "Queued: hand the scissors and take the suction after the hemostat.");
+  assert.equal(dispatch(subject, COMMAND.RETURN_INSTRUMENT, { instrument: "scalpel" }).message, "The scalpel is already on the tray.");
+  assert.equal(dispatch(subject, COMMAND.RETURN_INSTRUMENT, { instrument: "hemostat" }).message, "Queued: return the hemostat after the scissors.");
+  assert.equal(dispatch(subject, COMMAND.HAND_INSTRUMENT, { instrument: "scalpel" }).message, "The queue is full. Ask again in a moment.");
+  assert.deepEqual(subject.getState().robot.queue, [
+    { action: "hand", instrument: "hemostat" },
+    { action: "swap", instrument: "scissors", take: "suction" },
+    { action: "return", instrument: "hemostat" },
+  ]);
+
+  let task = subject.complete(first.task.id).task;
+  assert.equal(task.action, "hand");
+  assert.equal(task.instrument, "hemostat");
+  task = subject.complete(task.id).task;
+  assert.equal(task.action, "swap");
+  assert.equal(task.instrument, "scissors");
+  task = subject.complete(task.id).task;
+  assert.equal(task.action, "return");
+  assert.equal(task.instrument, "hemostat");
+  const end = subject.complete(task.id);
+  assert.equal(end.task, null);
+  assert.equal(end.state.robot.status, "idle");
+  assert.deepEqual(end.state.robot.queue, []);
+  assert.equal(end.state.instruments.scissors.location, "surgeon");
+  assert.equal(end.state.instruments.suction.location, "tray");
+  assert.equal(end.state.instruments.hemostat.location, "tray");
+});
+
+test("a queued job that no longer fits at start time is dropped and the next one runs", () => {
+  const subject = store();
+  const first = dispatch(subject, COMMAND.HAND_INSTRUMENT, { instrument: "suction" });
+  dispatch(subject, COMMAND.HAND_INSTRUMENT, { instrument: "scalpel" });
+  // simulate a desync: a job that can't run sits at the front of the live queue
+  subject.getState().robot.queue.unshift({ action: "return", instrument: "forceps" });
+  const next = subject.complete(first.task.id);
+  assert.equal(
+    next.message,
+    "Suction is with the surgeon. Skipped return the forceps: the forceps are already on the tray. Handing scalpel to surgeon.",
+  );
+  assert.equal(next.task.instrument, "scalpel");
+  assert.deepEqual(next.state.robot.queue, []);
+});
+
+test("stop clears the queue and resume only restarts the stopped task", () => {
+  const subject = store();
+  dispatch(subject, COMMAND.HAND_INSTRUMENT, { instrument: "suction" });
+  dispatch(subject, COMMAND.HAND_INSTRUMENT, { instrument: "clamp" });
+  const stopped = dispatch(subject, COMMAND.STOP);
+  assert.equal(stopped.message, "Stopped. The suction is back on the tray. Queue cleared.");
+  assert.deepEqual(stopped.state.robot.queue, []);
+  const resumed = dispatch(subject, COMMAND.RESUME);
+  assert.equal(resumed.state.robot.currentTask.instrument, "suction");
+  assert.deepEqual(resumed.state.robot.queue, []);
+  const done = subject.complete(resumed.task.id);
+  assert.equal(done.task, null);
+  assert.equal(done.state.instruments.hemostat.location, "tray");
+
+  dispatch(subject, COMMAND.HAND_INSTRUMENT, { instrument: "scalpel" });
+  dispatch(subject, COMMAND.HAND_INSTRUMENT, { instrument: "forceps" });
+  assert.deepEqual(dispatch(subject, COMMAND.RESET).state.robot.queue, []);
+  dispatch(subject, COMMAND.HAND_INSTRUMENT, { instrument: "scalpel" });
+  dispatch(subject, COMMAND.HAND_INSTRUMENT, { instrument: "forceps" });
+  assert.deepEqual(dispatch(subject, COMMAND.RESET_ALL).state.robot.queue, []);
+});
+
+test("parser understands swaps", () => {
+  const swap = (give, take) => ({ type: COMMAND.SWAP_INSTRUMENT, args: { give, take } });
+  const expected = [
+    ["Hand me the suction and take the hemostat.", swap("suction", "hemostat")],
+    ["hand me the suction and take the hemostat away", swap("suction", "hemostat")],
+    ["Swap the hemostat for the suction.", swap("suction", "hemostat")],
+    ["Give me the suction, take the clamp.", swap("suction", "hemostat")],
+    ["Trade you the forceps for the suction.", swap("suction", "forceps")],
+    ["Here, take this hemostat, give me the suction.", swap("suction", "hemostat")],
+    ["I'm done with the clamp, pass the needle holder.", swap("needle_driver", "hemostat")],
+    ["Take the scalpel back.", { type: COMMAND.RETURN_INSTRUMENT, args: { instrument: "scalpel" } }],
+    ["Hand me the suction and the clamp.", { type: COMMAND.HAND_INSTRUMENT, args: { instrument: "suction" } }],
+  ];
+  for (const [text, command] of expected) {
+    assert.deepEqual(parseCommand(text), command, text);
+  }
 });
 
 test("count is the headline line, including a full tray", () => {
@@ -329,11 +509,10 @@ test("the demo script's phrases drive the case in order", () => {
   assert.equal(say("Go forward ten slices.").state.viewer.sliceIndex, middleSlice + 10);
 
   const handed = say("Hand me the scalpel.");
-  const busy = say("Hand me the forceps.");
-  assert.equal(busy.ok, false);
-  assert.equal(busy.message, "Still handing the scalpel, ask again in a moment.");
+  const queued = say("Hand me the forceps.");
+  assert.equal(queued.message, "Queued: hand the forceps after the scalpel.");
   subject.complete(handed.task.id);
-  assert.match(say("Stop!").message, /Stopped/);
+  assert.equal(say("Stop!").message, "Stopped. The forceps are back on the tray.");
   assert.equal(say("Count instruments.").message, "6 of 7 on the tray. Scalpel is with the surgeon.");
 
   const xray = say("Show me today's chest X-ray.");
@@ -374,6 +553,42 @@ test("reset all cancels a handoff that has not finished", async () => {
     assert.equal(after.instruments.scalpel.location, "tray");
     assert.equal(after.robot.status, "idle");
     assert.deepEqual(after.log, []);
+  } finally {
+    server.close();
+    await once(server, "close");
+  }
+});
+
+test("timeout auto-completes, starts the queued job and arms its timer; swaps get longer", async () => {
+  const server = createApp({ manifest, timeoutMs: 60, swapTimeoutMs: 200, now: NOW, quiet: true });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (body) => fetch(`${base}/api/command`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ source: "manual", ...body }),
+  }).then((response) => response.json());
+  const state = () => fetch(`${base}/api/state`).then((response) => response.json());
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  try {
+    await post({ type: COMMAND.HAND_INSTRUMENT, args: { instrument: "hemostat" } });
+    const queued = await post({ type: COMMAND.SWAP_INSTRUMENT, args: { give: "suction", take: "hemostat" } });
+    assert.equal(queued.message, "Queued: hand the suction and take the hemostat next.");
+    await sleep(110);
+    let now = await state();
+    assert.equal(now.robot.currentTask.action, "swap", "queued swap started on timeout");
+    assert.equal(now.instruments.hemostat.location, "surgeon");
+    await sleep(80);
+    now = await state();
+    assert.equal(now.robot.currentTask?.action, "swap", "swap still running past the hand timeout");
+    await sleep(220);
+    now = await state();
+    assert.equal(now.robot.currentTask, null);
+    assert.equal(now.robot.status, "idle");
+    assert.equal(now.instruments.suction.location, "surgeon");
+    assert.equal(now.instruments.hemostat.location, "tray");
+    assert.equal(now.log.at(-1).source, "timeout");
+    assert.equal(now.log.at(-1).message, "Suction is with the surgeon. Hemostat is back on the tray.");
   } finally {
     server.close();
     await once(server, "close");

@@ -192,6 +192,7 @@ export function createOR(containerEl, manifest, options = {}) {
   const placed = {};
   INSTRUMENT_NAMES.forEach((n, i) => (placed[n] = locKey("tray", i))); // instruments.js starts them in the tray
   let held = null; // name of the instrument attached to the gripper
+  let heldRate = 14; // how fast a held instrument settles onto the fingertips (higher = snappier)
   const glides = new Map(); // name -> { from, fromQ, to, toQ, t, dur, arc }
   let lastState = null;
 
@@ -205,7 +206,7 @@ export function createOR(containerEl, manifest, options = {}) {
     arm.update(dt);
     if (held) {
       const m = instruments.meshes[held];
-      if (m) m.position.lerp(ZERO, 1 - Math.exp(-dt * 14)); // settle onto the fingertips
+      if (m) m.position.lerp(ZERO, 1 - Math.exp(-dt * heldRate)); // settle onto the fingertips
     }
     for (const [name, g] of glides) {
       const m = instruments.meshes[name];
@@ -252,17 +253,18 @@ export function createOR(containerEl, manifest, options = {}) {
     glides.set(name, { from, fromQ, to, toQ, t: 0, dur: opts?.dur, arc: opts?.arc });
   }
 
-  function grab(name) {
+  function grab(name, rate = 14) {
     const m = instruments.meshes[name];
     if (!m) return;
     glides.delete(name);
     arm.gripper.attach(m); // keeps the world transform; the frame loop eases it onto the fingertips
     held = name;
+    heldRate = rate;
     placed[name] = "held";
   }
 
-  function endTaskVisuals(name) {
-    if (name) instruments.setHighlight(name, false);
+  function endTaskVisuals(...names) {
+    for (const name of names) if (name) instruments.setHighlight(name, false);
     stage.handoffMarker?.setActive?.(false);
     focus("default");
   }
@@ -270,8 +272,25 @@ export function createOR(containerEl, manifest, options = {}) {
   function abort() {
     gen++;
     arm.freeze();
-    if (run) endTaskVisuals(run.name);
+    if (run) endTaskVisuals(run.name, run.take);
     run = null;
+  }
+
+  // Put every instrument not in `skip` where state says it is (scenario-held ones excepted).
+  function syncInstruments(state, skip) {
+    const insts = state?.instruments || {};
+    const wasHeld = held;
+    INSTRUMENT_NAMES.forEach((name, i) => {
+      if (skip?.has(name)) return;
+      const s = insts[name];
+      if (!s && name !== wasHeld) return;
+      // "moving" with no animation of ours (page loaded mid-task) stays in its tray slot
+      const location = s?.location === "surgeon" ? "surgeon" : "tray";
+      const slot = Number.isInteger(s?.slot) ? s.slot : i;
+      if (visualOverride.has(name)) return;
+      if (placed[name] !== locKey(location, slot)) placeNow(name, location, slot);
+    });
+    if (held && !skip?.has(held)) placeNow(held, "tray", slotOf(state, held)); // held something not in state
   }
 
   async function runTask(task, state) {
@@ -295,18 +314,24 @@ export function createOR(containerEl, manifest, options = {}) {
       postComplete(task.id);
       return;
     }
-    run = { id: task.id, name };
+    const take = task.action === "swap" ? task.take : null;
+    run = { id: task.id, name, take };
     needsHome = false;
     try {
       if (!instruments.meshes[name]) throw new Error(`unknown instrument ${name}`);
+      if (take && !instruments.meshes[take]) throw new Error(`unknown instrument ${take}`);
+      // a task cut short by the server (timeout, queue) may have left things mid-move: match state first
+      syncInstruments(state, new Set([name, take]));
       instruments.setHighlight(name, true);
+      if (take) instruments.setHighlight(take, true);
       stage.handoffMarker?.setActive?.(true);
       focus("tray");
       arm.setGrip(false, 150 * k); // fire and forget; its promise swallows cancellation
 
-      if (task.action === "hand") {
-        if (held && held !== name) placeNow(held, "tray", slotOf(state, held));
+      if (task.action === "hand" || task.action === "swap") {
         if (placed[name] !== locKey("tray", slot)) placeNow(name, "tray", slot);
+        const takeOwned = take && visualOverride.has(take); // e.g. the retained forceps: the scenario keeps it
+        if (take && !takeOwned && placed[take] !== "surgeon") placeNow(take, "surgeon", slotOf(state, take));
         await arm.tweenTo(above, 650 * k);
         check();
         await arm.tweenTo(gripPose, 350 * k);
@@ -322,9 +347,39 @@ export function createOR(containerEl, manifest, options = {}) {
         check();
         await arm.setGrip(false, 180 * k);
         check();
-        placeNow(name, "surgeon", slot);
+        if (!take || takeOwned) {
+          placeNow(name, "surgeon", slot);
+        } else {
+          // swap: the new instrument becomes the right-hand one, and the old one comes up into the open gripper
+          const tm = instruments.meshes[take];
+          const tp = new THREE.Vector3();
+          const tq = new THREE.Quaternion();
+          tm.getWorldPosition(tp);
+          tm.getWorldQuaternion(tq);
+          placeNow(name, "surgeon", slot); // re-lays out the hands; undo the jump for the outgoing one
+          if (tm.parent === stage.scene) {
+            tm.position.copy(tp);
+            tm.quaternion.copy(tq);
+          }
+          grab(take, 6); // slow settle: it visibly glides from the hand to the fingertips
+          await wait(250 * k);
+          check();
+          await arm.setGrip(true, 180 * k);
+          check();
+          await wait(120 * k);
+          check();
+          const takeSlot = slotOf(state, take);
+          await arm.tweenTo(`above_slot_${takeSlot}`, 700 * k);
+          check();
+          await arm.tweenTo(`grip_slot_${takeSlot}`, 330 * k);
+          check();
+          await arm.setGrip(false, 160 * k);
+          check();
+          placeNow(take, "tray", takeSlot);
+          await arm.tweenTo("home", 600 * k);
+          check();
+        }
       } else {
-        if (held && held !== name) placeNow(held, "tray", slotOf(state, held));
         if (placed[name] !== "surgeon" && held !== name) placeNow(name, "surgeon", slot);
         await arm.tweenTo("handoff", 750 * k);
         check();
@@ -344,15 +399,15 @@ export function createOR(containerEl, manifest, options = {}) {
         check();
       }
 
-      endTaskVisuals(name);
+      endTaskVisuals(name, take);
       run = null;
-      if (task.action === "hand") arm.tweenTo("home", 700 * k); // tidy up; next task cancels it if needed
+      if (task.action === "hand" || (take && visualOverride.has(take))) arm.tweenTo("home", 700 * k); // tidy up; next task cancels it if needed
       postComplete(task.id);
     } catch (e) {
       if (e?.cancelled) return; // stop/reset/new state took over
       console.warn("[or] task failed", e);
       if (gen === myGen) {
-        endTaskVisuals(name);
+        endTaskVisuals(name, take);
         run = null;
         postComplete(task.id); // don't leave the server waiting on a broken animation
       }
@@ -361,18 +416,7 @@ export function createOR(containerEl, manifest, options = {}) {
 
   // Make the scene match state when no animation owns it.
   function reconcile(state, status, task) {
-    const insts = state.instruments || {};
-    const wasHeld = held;
-    INSTRUMENT_NAMES.forEach((name, i) => {
-      const s = insts[name];
-      if (!s && name !== wasHeld) return;
-      // "moving" with no animation of ours (page loaded mid-task) stays in its tray slot
-      const location = s?.location === "surgeon" ? "surgeon" : "tray";
-      const slot = Number.isInteger(s?.slot) ? s.slot : i;
-      if (visualOverride.has(name)) return;
-      if (placed[name] !== locKey(location, slot)) placeNow(name, location, slot);
-    });
-    if (held) placeNow(held, "tray", slotOf(state, held)); // held something not in state
+    syncInstruments(state, null);
     if (needsHome && !task && status === "idle") {
       needsHome = false;
       arm.setGrip(false, 250);
@@ -417,6 +461,8 @@ export function createOR(containerEl, manifest, options = {}) {
           const s = state.instruments?.[held];
           placeNow(held, s?.location === "surgeon" ? "surgeon" : "tray", slotOf(state, held), { dur: 0.7, arc: 0.06 });
         }
+        // anything else out of place (e.g. a swap stopped after the handoff) goes back to where the server says
+        syncInstruments(state, null);
         focus("default");
         needsHome = true;
         if (task) lastTaskId = task.id; // never resume a task after a stop
@@ -434,7 +480,7 @@ export function createOR(containerEl, manifest, options = {}) {
         const fresh =
           !firstUpdate || !Number.isFinite(task.startedAt) || Date.now() - task.startedAt < FRESH_TASK_MS;
         firstUpdate = false;
-        if (fresh && (task.action === "hand" || task.action === "return")) {
+        if (fresh && (task.action === "hand" || task.action === "return" || task.action === "swap")) {
           runTask(task, state);
           return;
         }

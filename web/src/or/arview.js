@@ -145,7 +145,7 @@ export function createARView(stage, instruments, manifest, procedure) {
   let wantSurgeon = false;
   let panelsWanted = { steps: true, scan: true, diagram: true };
   let stepIndex = 0;
-  let task = null; // { action, instrument }
+  let task = null; // { action, instrument, take? }
   let viewerKey = "";
   let study = null;
   let sliceIdx = 0;
@@ -746,7 +746,7 @@ export function createARView(stage, instruments, manifest, procedure) {
     ctx.fillStyle = WHITE;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(text, W / 2, H / 2 + 1);
+    ctx.fillText(text, W / 2, H / 2 + 1, tw - 32); // long swap chips squeeze instead of spilling out
     chipP.texture.needsUpdate = true;
   }
 
@@ -891,7 +891,9 @@ export function createARView(stage, instruments, manifest, procedure) {
     const chip = task
       ? task.action === "return"
         ? `← Returning ${label(task.instrument).toLowerCase()}`
-        : `→ ${label(task.instrument)} incoming`
+        : task.action === "swap" && task.take
+          ? `${label(task.instrument)} incoming · taking ${label(task.take).toLowerCase()}`
+          : `→ ${label(task.instrument)} incoming`
       : "";
     if (chip !== chipKey) {
       chipKey = chip;
@@ -960,7 +962,7 @@ export function createARView(stage, instruments, manifest, procedure) {
       }
 
       const t = state?.robot?.currentTask;
-      task = t && t.instrument ? { action: t.action, instrument: t.instrument } : null;
+      task = t && t.instrument ? { action: t.action, instrument: t.instrument, take: t.take } : null;
 
       const loc = {};
       for (const [k, v] of Object.entries(state?.instruments || {})) loc[k] = v?.location;

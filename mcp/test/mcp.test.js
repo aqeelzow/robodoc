@@ -50,12 +50,12 @@ test("lists every tool, matching the manifest", async () => {
     assert.deepEqual(t.inputSchema, m.inputSchema, `${t.name} schema drift; run npm run manifest`);
     assert.ok(t.description.length > 40, `${t.name} needs a real description`);
   }
-  assert.equal(tools.length, 16);
+  assert.equal(tools.length, 17);
 });
 
 test("confirmation cards only on robot motion and resets, never on stop", () => {
   const withCard = manifest.tools.filter((t) => t.confirmation).map((t) => t.name).sort();
-  assert.deepEqual(withCard, ["hand_instrument", "reset_all", "reset_robot", "resume_robot", "return_instrument"]);
+  assert.deepEqual(withCard, ["hand_instrument", "reset_all", "reset_robot", "resume_robot", "return_instrument", "swap_instruments"]);
   for (const t of manifest.tools.filter((x) => x.confirmation)) {
     const items = t.confirmation.root.footer[0].items;
     assert.equal(items.filter((i) => i.role === "confirm").length, 1);
@@ -70,6 +70,7 @@ test("every tool posts its bridge command with source voice", async () => {
   const sample = {
     hand_instrument: { instrument: "scalpel" },
     return_instrument: { instrument: "scalpel" },
+    swap_instruments: { give: "suction", take: "hemostat" },
     open_study: { modality: "CT", when: "tuesday" },
     change_slice: { position: "middle" },
     zoom_image: { action: "in", region: "upper_right" },
@@ -98,6 +99,21 @@ test("synonyms, numbers and nulls are cleaned before sending", async () => {
   await client.callTool({ name: "change_slice", arguments: { delta: "-5", index: null } });
   await client.callTool({ name: "set_window", arguments: { preset: "soft tissue" } });
   assert.deepEqual(received.map((c) => c.args), [{ instrument: "hemostat" }, { delta: -5 }, { preset: "soft_tissue" }]);
+});
+
+test("swap_instruments sends give and take, synonyms resolved, and its card binds both", async () => {
+  received.length = 0;
+  const res = await client.callTool({ name: "swap_instruments", arguments: { give: "sucker", take: "Clamp" } });
+  assert.equal(res.isError, false);
+  assert.deepEqual(received, [{ type: "robot.swap_instrument", args: { give: "suction", take: "hemostat" }, source: "voice" }]);
+  const missing = await client.callTool({ name: "swap_instruments", arguments: { give: "suction" } });
+  assert.equal(missing.isError, true);
+  assert.equal(received.length, 1);
+  const tool = manifest.tools.find((t) => t.name === "swap_instruments");
+  const binds = JSON.stringify(tool.confirmation).match(/\{\{(\w+)\}\}/g).sort();
+  assert.deepEqual(binds, ["{{give}}", "{{take}}"]);
+  assert.match(tool.description, /hand me the suction and take the hemostat/);
+  assert.match(TOOLS.find((t) => t.name === "hand_instrument").description, /queues them/);
 });
 
 test("bad arguments are rejected without calling the bridge", async () => {

@@ -44,6 +44,7 @@ export const INSTRUMENT_ALIASES = Object.freeze([
 export const COMMAND = Object.freeze({
   HAND_INSTRUMENT: "robot.hand_instrument",
   RETURN_INSTRUMENT: "robot.return_instrument",
+  SWAP_INSTRUMENT: "robot.swap_instrument",
   COUNT_INSTRUMENTS: "robot.count_instruments",
   STOP: "robot.stop",
   RESUME: "robot.resume",

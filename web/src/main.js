@@ -43,6 +43,7 @@ function describe(entry) {
   const label = {
     "robot.hand_instrument": `hand ${INSTRUMENT_LABELS[a.instrument] || a.instrument || ""}`,
     "robot.return_instrument": `return ${INSTRUMENT_LABELS[a.instrument] || a.instrument || ""}`,
+    "robot.swap_instrument": `swap: hand ${INSTRUMENT_LABELS[a.give] || a.give || ""}, take ${INSTRUMENT_LABELS[a.take] || a.take || ""}`,
     "robot.count_instruments": "count instruments",
     "robot.stop": "stop",
     "robot.reset": "reset robot",
@@ -67,6 +68,12 @@ function showReply(source, text, ok) {
 
 let robotStopped = false;
 
+function taskText(task) {
+  const name = (id) => INSTRUMENT_LABELS[id] || id;
+  if (task.action === "swap") return `handing ${name(task.instrument)}, taking ${name(task.take)}`;
+  return `${task.action === "hand" ? "handing" : "returning"} ${name(task.instrument)}`;
+}
+
 function render(state) {
   const status = state.robot?.status || "idle";
   const task = state.robot?.currentTask;
@@ -74,7 +81,7 @@ function render(state) {
   pill.className = `pill ${status}`;
   pill.textContent =
     status === "busy" && task
-      ? `Robot: ${task.action === "hand" ? "handing" : "returning"} ${INSTRUMENT_LABELS[task.instrument] || task.instrument}`
+      ? `Robot: ${taskText(task)}${state.robot.queue?.length ? ` (+${state.robot.queue.length} queued)` : ""}`
       : status === "stopped" ? "Robot: STOPPED" : "Robot: idle";
 
   // One button: STOP while the arm can move, RESUME (saying what it picks back up) once it's stopped.
@@ -86,7 +93,7 @@ function render(state) {
   btn.textContent = !robotStopped
     ? "STOP"
     : interrupted
-      ? `RESUME ▶ ${interrupted.action === "hand" ? "hand" : "return"} ${INSTRUMENT_LABELS[interrupted.instrument] || interrupted.instrument}`
+      ? `RESUME ▶ ${interrupted.action === "swap" ? "swap" : interrupted.action === "hand" ? "hand" : "return"} ${INSTRUMENT_LABELS[interrupted.instrument] || interrupted.instrument}`
       : "RESUME";
 
   const log = state.log || [];
