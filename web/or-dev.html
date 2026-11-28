@@ -58,7 +58,6 @@
     import {
       idleState,
       handState,
-      atSurgeonState,
       returnState,
       stoppedState,
       resetState,
@@ -86,11 +85,14 @@
         const body = typeof init.body === "string" ? JSON.parse(init.body) : {};
         const task = current.robot.currentTask;
         if (task && task.id === body.taskId) {
+          current = structuredClone(current);
+          current.robot.status = "idle";
+          current.robot.currentTask = null;
           if (task.action === "hand") {
-            current = atSurgeonState(task.instrument);
+            current.instruments[task.instrument].location = "surgeon";
             log(`done: hand ${task.instrument} (${task.id}) -> surgeon`);
           } else {
-            current = idleState();
+            current.instruments[task.instrument].location = "tray";
             log(`done: return ${task.instrument} (${task.id}) -> tray`);
           }
           or.update(current);
@@ -109,16 +111,25 @@
 
     const sel = document.getElementById("instrument");
 
+    // Keep other instruments where they are; only take robot + the moving instrument from the fixture.
+    function startTask(next) {
+      const merged = structuredClone(current);
+      const name = next.robot.currentTask.instrument;
+      merged.robot = next.robot;
+      merged.instruments[name].location = "moving";
+      return merged;
+    }
+
     document.getElementById("hand").addEventListener("click", () => {
       const id = "t_" + counter++;
-      current = handState(sel.value, id);
+      current = startTask(handState(sel.value, id));
       or.update(current);
       log(`hand ${sel.value} (${id})`);
     });
 
     document.getElementById("return").addEventListener("click", () => {
       const id = "t_" + counter++;
-      current = returnState(sel.value, id);
+      current = startTask(returnState(sel.value, id));
       or.update(current);
       log(`return ${sel.value} (${id})`);
     });
