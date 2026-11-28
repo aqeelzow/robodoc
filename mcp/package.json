@@ -3,5 +3,17 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "description": "VoiceOS MCP server. Person 1 owns mcp/index.js."
+  "description": "VoiceOS MCP server. Person 1 owns mcp/index.js.",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "smoke": "node smoke.js",
+    "http": "node index.js --http",
+    "test": "node --test test/*.test.js",
+    "manifest": "node build-manifest.js",
+    "manifest:local": "node build-manifest.js --absolute"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.17.0"
+  }
 }
