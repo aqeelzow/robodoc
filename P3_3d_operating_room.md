@@ -1,5 +1,7 @@
 # Person 3: 3D Operating Room (three.js)
 
+> **Spec update (AR glasses, stretch #2):** Surgeon's-eye view with AR panels (steps, scan, anatomy diagram, instrument arrow), driven by `ar.view`, `ar.panels` and `procedure.stepIndex`. See SPEC.md section 1 and 4.2.
+
 > **Spec update:** Fallback rule: if the arm isn't animating a handoff by Checkpoint 2, switch to the instrument gliding from tray to surgeon on its own (no arm). `system.reset_all` must return the scene to its start pose and hide the overlay. See SPEC.md sections 0, 4.2 and 8.
 
 **You own:** `web/src/or/`.

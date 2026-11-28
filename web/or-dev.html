@@ -64,11 +64,31 @@
     <label>Slice <span id="sliceVal">0</span>
       <input type="range" id="slice" min="0" max="19" value="0">
     </label>
+    <h2 style="font-size:14px;margin:8px 0 0;">AR glasses</h2>
+    <div class="buttons">
+      <button id="viewRoom">Room view</button>
+      <button id="viewSurgeon">Surgeon view</button>
+    </div>
+    <div class="buttons">
+      <button id="stepPrev">◀ Step</button>
+      <button id="stepNext">Step ▶</button>
+    </div>
+    <div id="stepLabel">Step 1/7</div>
+    <label style="flex-direction:row;align-items:center;gap:8px;">
+      <input type="checkbox" id="panelSteps" checked> Steps panel
+    </label>
+    <label style="flex-direction:row;align-items:center;gap:8px;">
+      <input type="checkbox" id="panelScan" checked> Scan panel
+    </label>
+    <label style="flex-direction:row;align-items:center;gap:8px;">
+      <input type="checkbox" id="panelDiagram" checked> Diagram panel
+    </label>
     <pre id="log"></pre>
   </aside>
 
   <script type="module">
     import { createOR } from "./src/or/index.js";
+    import procedure from "../shared/procedure.json";
     import {
       idleState,
       handState,
@@ -197,6 +217,54 @@
     studyEl.addEventListener("change", onImagingChange);
     arEl.addEventListener("change", onImagingChange);
     sliceEl.addEventListener("input", onImagingChange);
+
+    // AR glasses controls
+    const STEP_COUNT = procedure.steps.length;
+    const stepLabelEl = document.getElementById("stepLabel");
+
+    function ensureAR() {
+      current = structuredClone(current);
+      if (!current.ar) current.ar = { overlayVisible: false };
+      if (!current.ar.panels) current.ar.panels = { steps: true, scan: true, diagram: true };
+      if (!current.procedure) current.procedure = { stepIndex: 0 };
+    }
+
+    function renderStepLabel() {
+      const i = current.procedure.stepIndex;
+      stepLabelEl.textContent = `Step ${i + 1}/${STEP_COUNT}: ${procedure.steps[i].title}`;
+    }
+
+    function setView(view) {
+      ensureAR();
+      current.ar.view = view;
+      or.update(current);
+      log(`ar view=${view}`);
+    }
+
+    function moveStep(delta) {
+      ensureAR();
+      const next = Math.min(STEP_COUNT - 1, Math.max(0, current.procedure.stepIndex + delta));
+      current.procedure.stepIndex = next;
+      or.update(current);
+      renderStepLabel();
+      log(`procedure step=${next + 1}/${STEP_COUNT}`);
+    }
+
+    function setPanel(name, checked) {
+      ensureAR();
+      current.ar.panels[name] = checked;
+      or.update(current);
+      log(`ar panel ${name}=${checked}`);
+    }
+
+    document.getElementById("viewRoom").addEventListener("click", () => setView("room"));
+    document.getElementById("viewSurgeon").addEventListener("click", () => setView("surgeon"));
+    document.getElementById("stepPrev").addEventListener("click", () => moveStep(-1));
+    document.getElementById("stepNext").addEventListener("click", () => moveStep(1));
+    document.getElementById("panelSteps").addEventListener("change", (e) => setPanel("steps", e.target.checked));
+    document.getElementById("panelScan").addEventListener("change", (e) => setPanel("scan", e.target.checked));
+    document.getElementById("panelDiagram").addEventListener("change", (e) => setPanel("diagram", e.target.checked));
+    renderStepLabel();
   </script>
 </body>
 </html>
