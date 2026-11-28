@@ -7,6 +7,7 @@ import { createMonitor } from "./monitor.js";
 import { createARView } from "./arview.js";
 import { createVitals } from "./vitals.js";
 import { createScenarioRunner } from "./scenario.js";
+import { createInteraction } from "./interact.js";
 import procedure from "../../../shared/procedure.json";
 import { INSTRUMENT_NAMES } from "./constants.js";
 
@@ -59,8 +60,11 @@ export function createOR(containerEl, manifest, options = {}) {
     console.warn("[or] overlay init failed", e);
   }
   let monitor = null;
+  let monitorRoots = [];
   try {
+    const before = new Set(stage.scene.children);
     monitor = createMonitor(stage.scene, manifest);
+    monitorRoots = stage.scene.children.filter((c) => !before.has(c)); // screen + boom, for interaction tags
   } catch (e) {
     console.warn("[or] monitor init failed", e);
   }
@@ -92,6 +96,21 @@ export function createOR(containerEl, manifest, options = {}) {
     }
   });
 
+  let interact = null;
+  try {
+    interact = createInteraction({ stage, instruments, arm, monitorRoots, containerEl });
+    arView?.setInteraction?.(interact);
+  } catch (e) {
+    console.warn("[or] interaction init failed", e);
+  }
+  stage.onFrame((dt) => {
+    try {
+      interact?.tick(dt);
+    } catch (e) {
+      console.warn("[or] interaction tick failed", e);
+    }
+  });
+
   let vitals = null;
   try {
     vitals = createVitals(stage);
@@ -105,9 +124,50 @@ export function createOR(containerEl, manifest, options = {}) {
       console.warn("[or] vitals tick failed", e);
     }
   });
+  // Scenario-owned instrument visuals: while a name is in visualOverride, reconcile()
+  // and the task animations leave its mesh alone (e.g. the forceps retained in the patient).
+  const visualOverride = new Map(); // name -> parent it's held under
+  function reassertOverrides() {
+    // instruments.place() re-lays out everything "with the surgeon"; put held meshes back
+    for (const [n, parent] of visualOverride) {
+      const m = instruments.meshes[n];
+      if (m && m.parent !== parent) {
+        parent.add(m);
+        m.position.set(0, 0, 0);
+        m.rotation.set(0, 0, 0);
+        m.scale.set(1, 1, 1);
+        glides.delete(n);
+      }
+    }
+  }
+  const sceneHooks = {
+    holdInstrument(name, parent) {
+      const m = instruments.meshes[name];
+      if (!m || !parent) return false;
+      visualOverride.set(name, parent);
+      glides.delete(name);
+      if (held === name) held = null;
+      placed[name] = "override";
+      parent.add(m);
+      m.position.set(0, 0, 0);
+      m.rotation.set(0, 0, 0);
+      m.scale.set(1, 1, 1);
+      return true;
+    },
+    releaseInstrument(name, opts = {}) {
+      if (!visualOverride.has(name)) return;
+      visualOverride.delete(name);
+      placed[name] = "override";
+      const s = lastState?.instruments?.[name];
+      const location = s?.location === "surgeon" ? "surgeon" : "tray";
+      placeNow(name, location, slotOf(lastState, name), { dur: opts.dur ?? 0.9, arc: opts.arc ?? 0.18 });
+    },
+    isHeld: (name) => visualOverride.has(name),
+  };
+
   let scenarios = null;
   try {
-    scenarios = createScenarioRunner({ stage, arView, vitals, containerEl, manifest });
+    scenarios = createScenarioRunner({ stage, arView, vitals, containerEl, manifest, interact, instruments, hooks: sceneHooks });
   } catch (e) {
     console.warn("[or] scenario init failed", e);
   }
@@ -132,7 +192,8 @@ export function createOR(containerEl, manifest, options = {}) {
   const placed = {};
   INSTRUMENT_NAMES.forEach((n, i) => (placed[n] = locKey("tray", i))); // instruments.js starts them in the tray
   let held = null; // name of the instrument attached to the gripper
-  const glides = new Map(); // name -> { from, fromQ, to, toQ, t }
+  const glides = new Map(); // name -> { from, fromQ, to, toQ, t, dur, arc }
+  let lastState = null;
 
   let gen = 0; // bumps on every abort; running tasks bail when it changes
   let run = null; // { id, name }
@@ -152,32 +213,43 @@ export function createOR(containerEl, manifest, options = {}) {
         glides.delete(name);
         continue;
       }
-      g.t = Math.min(1, g.t + dt / GLIDE_S);
+      g.t = Math.min(1, g.t + dt / (g.dur || GLIDE_S));
       const k = ease(g.t);
       m.position.lerpVectors(g.from, g.to, k);
+      if (g.arc) m.position.y += g.arc * Math.sin(Math.PI * k);
       m.quaternion.slerpQuaternions(g.fromQ, g.toQ, k);
       if (g.t >= 1) glides.delete(name);
     }
   });
 
-  function placeNow(name, location, slot) {
+  function placeNow(name, location, slot, opts) {
     const m = instruments.meshes[name];
-    if (!m) return;
+    if (!m || visualOverride.has(name)) return;
     const from = new THREE.Vector3();
     const fromQ = new THREE.Quaternion();
     m.getWorldPosition(from);
     m.getWorldQuaternion(fromQ);
     glides.delete(name);
-    instruments.place(name, location, slot); // reparents to the scene
+    instruments.place(name, location, slot); // reparents to the scene (or a surgeon hand anchor)
+    if (visualOverride.size) reassertOverrides();
     if (held === name) held = null;
     placed[name] = locKey(location, slot);
-    if (m.parent !== stage.scene) return;
+    if (!m.parent) return;
+    if (m.parent !== stage.scene) {
+      // glide in the new parent's local frame so it ends exactly on the anchor
+      const p = m.parent;
+      p.updateWorldMatrix(true, false);
+      p.worldToLocal(from);
+      const pq = new THREE.Quaternion();
+      p.getWorldQuaternion(pq);
+      fromQ.premultiply(pq.invert());
+    }
     const to = m.position.clone();
     const toQ = m.quaternion.clone();
     if (from.distanceToSquared(to) < 1e-6) return;
     m.position.copy(from);
     m.quaternion.copy(fromQ);
-    glides.set(name, { from, fromQ, to, toQ, t: 0 });
+    glides.set(name, { from, fromQ, to, toQ, t: 0, dur: opts?.dur, arc: opts?.arc });
   }
 
   function grab(name) {
@@ -218,6 +290,11 @@ export function createOR(containerEl, manifest, options = {}) {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
     const k = scenarios?.armTimeScale?.() ?? 1; // scenario mode can slow the arm down
+    if (visualOverride.has(name)) {
+      // the scenario owns this mesh (e.g. it's inside the patient): don't animate it
+      postComplete(task.id);
+      return;
+    }
     run = { id: task.id, name };
     needsHome = false;
     try {
@@ -292,6 +369,7 @@ export function createOR(containerEl, manifest, options = {}) {
       // "moving" with no animation of ours (page loaded mid-task) stays in its tray slot
       const location = s?.location === "surgeon" ? "surgeon" : "tray";
       const slot = Number.isInteger(s?.slot) ? s.slot : i;
+      if (visualOverride.has(name)) return;
       if (placed[name] !== locKey(location, slot)) placeNow(name, location, slot);
     });
     if (held) placeNow(held, "tray", slotOf(state, held)); // held something not in state
@@ -303,6 +381,7 @@ export function createOR(containerEl, manifest, options = {}) {
   }
 
   function update(state) {
+    if (state) lastState = state;
     try {
       monitor?.update(state);
     } catch (e) {
@@ -333,6 +412,11 @@ export function createOR(containerEl, manifest, options = {}) {
       if (status === "stopped") {
         if (run) abort();
         else arm.freeze();
+        if (held) {
+          // the server put it back where it came from: let it drop out of the frozen gripper
+          const s = state.instruments?.[held];
+          placeNow(held, s?.location === "surgeon" ? "surgeon" : "tray", slotOf(state, held), { dur: 0.7, arc: 0.06 });
+        }
         focus("default");
         needsHome = true;
         if (task) lastTaskId = task.id; // never resume a task after a stop
@@ -363,5 +447,10 @@ export function createOR(containerEl, manifest, options = {}) {
     }
   }
 
-  return { update };
+  try {
+    containerEl.__or = { stage, arView, interact, scenarios, instruments }; // console/debug handle
+  } catch {
+    /* ignore */
+  }
+  return { update, interact, scenarios };
 }

@@ -1,4 +1,4 @@
-import { SCENARIOS, STABLE, FLATLINE, getScenario, maxLogId } from "./scenarios.js";
+import { SCENARIOS, STABLE, FLATLINE, LOOK_S, getScenario, maxLogId } from "./scenarios.js";
 import * as THREE from "three";
 import procedure from "../../../shared/procedure.json";
 import {
@@ -21,7 +21,8 @@ import {
 
 const BRIEF_S = 6; // brief on screen before GO; the last 3s count down
 const GO_FLASH_S = 0.7;
-const IDLE_HINT_S = 10;
+const IDLE_HINT_S = 8;
+const KIND_ICON = { look: "👁", act: "🖱", say: "🎙" };
 const SETUP_IDLE_TIMEOUT_MS = 9000;
 const GREEN = "#3ecf7a";
 const RED = "#ff4d4f";
@@ -105,7 +106,15 @@ function button(text, primary) {
   return b;
 }
 
-export function createScenarioRunner({ stage, arView, vitals, containerEl, manifest } = {}) {
+export function createScenarioRunner({ stage, arView, vitals, containerEl, manifest, interact, instruments, hooks } = {}) {
+  const world = {
+    get patient() {
+      return stage?.patient || null;
+    },
+    interact: interact || null,
+    instruments: instruments || null,
+    hooks: hooks || null,
+  };
   const studies = new Map();
   for (const s of Array.isArray(manifest?.studies) ? manifest.studies : []) {
     if (s && s.id != null) studies.set(String(s.id), s);
@@ -221,6 +230,11 @@ export function createScenarioRunner({ stage, arView, vitals, containerEl, manif
     toggle.textContent = active ? "Quit scenario" : menuOpen ? "Close" : "Scenarios";
     menu.style.display = !active && menuOpen ? "block" : "none";
     endBar.style.display = phase === "won" || phase === "failed" ? "flex" : "none";
+    try {
+      if (containerEl) containerEl.dataset.scenario = phase === "idle" ? "" : `${sc?.id || ""}:${phase}${endReason ? ":" + endReason : ""}`;
+    } catch {
+      /* ignore */
+    }
   }
   toggle.addEventListener("click", () => {
     if (phase !== "idle") {
@@ -237,7 +251,8 @@ export function createScenarioRunner({ stage, arView, vitals, containerEl, manif
   back.addEventListener("click", () => stop());
 
   // ---------------------------------------------------------------- HUD planes
-  const panelP = makeCanvasPlane(512, 820, 1011);
+  const PANEL_H = 940;
+  const panelP = makeCanvasPlane(512, PANEL_H, 1011);
   const cardP = makeCanvasPlane(768, 520, 1013);
   const alertP = makeCanvasPlane(640, 190, 1014);
   let vitalsTex = null;
@@ -300,7 +315,7 @@ export function createScenarioRunner({ stage, arView, vitals, containerEl, manif
   function drawPanel() {
     const c = panelP.ctx;
     const W = 512;
-    const H = 820;
+    const H = PANEL_H;
     const pad = 28;
     const tw = W - pad * 2;
     const limit = sc.timeLimitSec;
@@ -332,15 +347,15 @@ export function createScenarioRunner({ stage, arView, vitals, containerEl, manif
     // timer
     const frac = Math.max(0, Math.min(1, remaining / limit));
     const timeCol = phase === "won" ? GREEN : phase === "failed" ? RED : remaining <= 8 ? RED : remaining <= 15 ? AMBER : WHITE;
-    setFont(c, 800, 72);
+    setFont(c, 800, 62);
     c.fillStyle = timeCol;
     c.fillText(fmtClock(remaining), pad, y);
     setFont(c, 600, 18);
     c.fillStyle = CYAN_DIM;
     c.textAlign = "right";
-    c.fillText(phase === "won" ? "SOLVED" : phase === "failed" ? "ENDED" : "REMAINING", W - pad, y + 46);
+    c.fillText(phase === "won" ? "SOLVED" : phase === "failed" ? "ENDED" : "REMAINING", W - pad, y + 38);
     c.textAlign = "left";
-    y += 84;
+    y += 72;
     c.fillStyle = "rgba(94,230,255,0.18)";
     c.fillRect(pad, y, tw, 8);
     c.fillStyle = timeCol;
@@ -356,11 +371,15 @@ export function createScenarioRunner({ stage, arView, vitals, containerEl, manif
     c.textAlign = "right";
     c.fillText(`${nDone}/${req.length}`, W - pad, y);
     c.textAlign = "left";
+    setFont(c, 600, 15);
+    c.fillStyle = "rgba(225,245,250,0.5)";
+    c.fillText("👁 look   🖱 click   🎙 say", pad + 120, y + 2);
     y += 32;
     for (const o of sc.objectives) {
       const done = !!ctx.done[o.id];
       const bx = pad;
       const s = 26;
+      const active = !done && o.id === activeId();
       roundRect(c, bx, y + 1, s, s, 5);
       if (done) {
         c.fillStyle = GREEN;
@@ -377,27 +396,37 @@ export function createScenarioRunner({ stage, arView, vitals, containerEl, manif
         c.lineWidth = 2.5;
         c.stroke();
       }
-      setFont(c, done ? 500 : 600, 26);
+      if (active) {
+        c.fillStyle = "rgba(94,230,255,0.14)";
+        c.fillRect(pad - 8, y - 5, tw + 16, 36);
+        c.fillStyle = CYAN;
+        c.fillRect(pad - 8, y - 5, 4, 36);
+      }
+      setFont(c, 400, 24);
+      c.globalAlpha = done ? 0.55 : 1;
+      c.fillText(KIND_ICON[o.kind || "say"] || "", bx + 36, y + 1);
+      c.globalAlpha = 1;
+      setFont(c, done ? 500 : 600, 24);
       c.fillStyle = done ? "rgba(160,235,190,0.8)" : WHITE;
-      const lines = wrap(c, o.label, tw - 44).slice(0, 2);
+      const lines = wrap(c, o.label, tw - 78).slice(0, 2);
       let ly = y;
       for (const l of lines) {
-        c.fillText(l, bx + 40, ly);
-        ly += 31;
+        c.fillText(l, bx + 72, ly);
+        ly += 29;
       }
       if (o.bonus) {
-        setFont(c, 700, 15);
+        setFont(c, 700, 14);
         c.fillStyle = AMBER;
-        c.fillText("BONUS", bx + 40, ly + 1);
-        ly += 20;
+        c.fillText("BONUS", bx + 72, ly + 1);
+        ly += 18;
       }
-      y = ly + 12;
+      y = ly + 10;
     }
 
     // hint / brief line
     const hint = hintId ? sc.objectives.find((o) => o.id === hintId)?.hint : "";
     const text = hint || (phase === "won" ? "Patient stable." : phase === "failed" ? endReason : sc.brief);
-    const hy = Math.max(y + 8, 600);
+    const hy = Math.max(y + 8, H - 200);
     const hh = H - hy - 22;
     roundRect(c, pad - 8, hy, tw + 16, hh, 10);
     c.fillStyle = hint ? "rgba(255,170,40,0.16)" : "rgba(94,230,255,0.1)";
@@ -530,7 +559,7 @@ export function createScenarioRunner({ stage, arView, vitals, containerEl, manif
     // panel: redraw when what it shows changes
     const limit = sc.timeLimitSec;
     const rem = phase === "running" ? limit - t : limit;
-    const pk = [phase, fmtClock(rem), Math.floor(rem) <= 8 ? 1 : 0, Object.keys(ctx.done).join(","), hintId, endReason].join("|");
+    const pk = [phase, fmtClock(rem), Math.floor(rem) <= 8 ? 1 : 0, Object.keys(ctx.done).join(","), hintId, endReason, activeId()].join("|");
     if (pk !== panelKey) {
       panelKey = pk;
       drawPanel();
@@ -585,6 +614,33 @@ export function createScenarioRunner({ stage, arView, vitals, containerEl, manif
     return Math.min(1, (r + 0.5 * b) / Math.max(1, req.length));
   }
 
+  const afterOk = (o) => {
+    const a = o.after;
+    if (!a) return true;
+    return (Array.isArray(a) ? a : [a]).every((id) => ctx.done[id]);
+  };
+  // a look objective accumulates gaze only while it's eligible
+  function lookEligible(o, state) {
+    if (o.kind !== "look" || ctx.done[o.id] || !afterOk(o)) return false;
+    try {
+      return o.when ? !!o.when(state, ctx) : true;
+    } catch {
+      return false;
+    }
+  }
+  // the objective the player should be working on (highlighted, and the one hints come from)
+  function activeId() {
+    if (!sc || !ctx || phase !== "running") return null;
+    const open = sc.objectives.filter((o) => !ctx.done[o.id] && !o.bonus);
+    return (open.find((o) => afterOk(o)) || open[0])?.id || null;
+  }
+
+  function objectiveDone(o, state) {
+    if (o.kind === "look") return lookEligible(o, state) && (ctx.gaze[o.id] || 0) >= LOOK_S;
+    if (o.kind === "act") return !!ctx.acted[o.act || o.id];
+    return !!o.done?.(state, ctx);
+  }
+
   function evaluate(state) {
     if (phase !== "running" || !state) return;
     ctx.t = t;
@@ -592,7 +648,7 @@ export function createScenarioRunner({ stage, arView, vitals, containerEl, manif
       if (ctx.done[o.id]) continue;
       let ok = false;
       try {
-        ok = !!o.done(state, ctx);
+        ok = objectiveDone(o, state);
       } catch {
         ok = false;
       }
@@ -619,9 +675,114 @@ export function createScenarioRunner({ stage, arView, vitals, containerEl, manif
     endTime = t;
     endReason = reason || "";
     hintId = null;
-    safeVitals((v) => v.set(won ? STABLE : FLATLINE));
+    setVitals(won ? STABLE : FLATLINE);
+    interact?.setGazeProgress?.(0);
     syncDom();
   }
+
+  // ---------------------------------------------------------------- vitals -> patient
+  let curVitals = { ...STABLE };
+  const body = { rpm: 14, pallor: 0, bleed: -1 };
+  function setVitals(v) {
+    curVitals = { ...curVitals, ...v };
+    safeVitals((x) => x.set(v));
+  }
+  function tickPatient(dt) {
+    const P = stage?.patient;
+    if (!P || phase === "idle") return;
+    try {
+      const v = curVitals;
+      const flat = v.rhythm === "flatline";
+      const rpmT = flat ? 0 : Math.min(24, Math.max(12, 12 + ((v.hr - 70) / 70) * 12));
+      const palT = flat ? 1 : Math.min(1, Math.max(0, (110 - v.sys) / 55) * 0.75 + Math.max(0, (96 - v.spo2) / 10) * 0.25);
+      const a = 1 - Math.exp(-dt / 1.2);
+      body.rpm += (rpmT - body.rpm) * a;
+      body.pallor += (palT - body.pallor) * a;
+      P.setBreathing?.(body.rpm);
+      P.setPallor?.(body.pallor);
+      let lvl = 0;
+      if (phase !== "setup" && phase !== "brief") {
+        try {
+          lvl = Number(sc?.bleeding?.(ctx)) || 0;
+        } catch {
+          lvl = 0;
+        }
+      }
+      if (lvl !== body.bleed) {
+        body.bleed = lvl;
+        P.setBleeding?.(lvl);
+      }
+    } catch (e) {
+      if (!tickPatient._warned) {
+        tickPatient._warned = true;
+        console.warn("[or] scenario patient coupling failed", e);
+      }
+    }
+  }
+  function resetWorld() {
+    try {
+      if (hooks?.isHeld?.("forceps")) hooks.releaseInstrument("forceps", { dur: 0.35, arc: 0 });
+      for (const n of Object.keys(instruments?.meshes || {})) if (hooks?.isHeld?.(n)) hooks.releaseInstrument(n, { dur: 0.35, arc: 0 });
+      interact?.setAlias?.(null);
+      interact?.clearTags?.();
+      interact?.setGazeProgress?.(0);
+      stage?.patient?.reset?.();
+      body.rpm = 14;
+      body.pallor = 0;
+      body.bleed = -1;
+      curVitals = { ...STABLE };
+    } catch (e) {
+      console.warn("[or] scenario world reset failed", e);
+    }
+  }
+
+  // ---------------------------------------------------------------- gaze + clicks
+  function tickGaze(dt) {
+    if (phase !== "running" || !interact || !lastState) {
+      interact?.setGazeProgress?.(0);
+      return;
+    }
+    let show = 0;
+    for (const o of sc.objectives) {
+      if (!lookEligible(o, lastState)) continue;
+      if (interact.gazeOn(o.look || [])) {
+        ctx.gaze[o.id] = (ctx.gaze[o.id] || 0) + dt;
+        show = Math.max(show, Math.min(1, ctx.gaze[o.id] / LOOK_S));
+      }
+    }
+    interact.setGazeProgress(show);
+  }
+
+  function targetSpec(key) {
+    if (!sc || !ctx || phase !== "running") return null;
+    const T = sc.targets || {};
+    const fn = T[key] || (key.startsWith("instrument:") ? T["instrument:*"] : null);
+    if (typeof fn !== "function") return null;
+    try {
+      return fn(lastState || {}, ctx, key) || null;
+    } catch {
+      return null;
+    }
+  }
+  interact?.setProvider?.({
+    describe: (key) => targetSpec(key),
+    click(key) {
+      const spec = targetSpec(key);
+      if (!spec?.action) return null;
+      if (spec.allowed === false) return { ok: false, message: spec.why || "Not now" };
+      let message = "";
+      try {
+        message = spec.run?.(world) || "";
+      } catch (e) {
+        console.warn("[or] scenario action failed", e);
+      }
+      if (spec.latch) ctx.acted[spec.latch] = true;
+      idleT = 0;
+      if (hintId && ctx.done[hintId] !== true) hintId = null;
+      evaluate(lastState);
+      return { ok: true, message: message || "Done." };
+    },
+  });
 
   function seen(state) {
     if (!state) return;
@@ -662,8 +823,9 @@ export function createScenarioRunner({ stage, arView, vitals, containerEl, manif
       if (!next) return;
       const myToken = ++token;
       safeVitals((v) => v.audio.enable()); // first: still inside the click's user gesture
+      resetWorld();
       sc = next;
-      ctx = { t: 0, logMark: 0, done: {}, doneAt: {}, mem: {}, isCT };
+      ctx = { t: 0, logMark: 0, done: {}, doneAt: {}, acted: {}, gaze: {}, mem: {}, isCT };
       t = 0;
       briefT = 0;
       goFlash = 0;
@@ -680,10 +842,8 @@ export function createScenarioRunner({ stage, arView, vitals, containerEl, manif
       } catch (e) {
         console.warn("[or] scenario override failed", e);
       }
-      safeVitals((v) => {
-        v.set(STABLE);
-        v.showInRoom?.(true);
-      });
+      setVitals(STABLE);
+      safeVitals((v) => v.showInRoom?.(true));
 
       try {
         const res = await post("system.reset_all");
@@ -701,8 +861,14 @@ export function createScenarioRunner({ stage, arView, vitals, containerEl, manif
         return;
       }
       if (myToken !== token) return;
+      try {
+        sc.onStart?.(world, ctx);
+      } catch (e) {
+        console.warn("[or] scenario onStart failed", e);
+      }
       phase = "brief";
       briefT = 0;
+      syncDom();
     } catch (e) {
       console.warn("[or] scenario start failed", e);
     }
@@ -713,7 +879,13 @@ export function createScenarioRunner({ stage, arView, vitals, containerEl, manif
     phase = "running";
     t = 0;
     goFlash = GO_FLASH_S;
+    syncDom();
     ctx.logMark = Math.max(seenLogMax, maxLogId(lastState));
+    try {
+      sc.goWorld?.(world, ctx);
+    } catch (e) {
+      console.warn("[or] scenario goWorld failed", e);
+    }
     if (sc.onGo?.length) {
       runCommands(sc.onGo, myToken, false).catch((e) => {
         if (myToken !== token) return;
@@ -736,10 +908,9 @@ export function createScenarioRunner({ stage, arView, vitals, containerEl, manif
       } catch (e) {
         console.warn("[or] scenario override clear failed", e);
       }
-      safeVitals((v) => {
-        v.set(STABLE);
-        v.audio.disable();
-      });
+      resetWorld();
+      setVitals(STABLE);
+      safeVitals((v) => v.audio.disable());
       syncDom();
     } catch (e) {
       console.warn("[or] scenario stop failed", e);
@@ -767,9 +938,11 @@ export function createScenarioRunner({ stage, arView, vitals, containerEl, manif
         goFlash = Math.max(0, goFlash - dt);
         idleT += dt;
         if (idleT >= IDLE_HINT_S && !hintId) {
-          const next = sc.objectives.find((o) => !ctx.done[o.id] && !o.bonus) || sc.objectives.find((o) => !ctx.done[o.id]);
+          const id = activeId();
+          const next = (id && sc.objectives.find((o) => o.id === id)) || sc.objectives.find((o) => !ctx.done[o.id]);
           if (next?.hint) hintId = next.id;
         }
+        tickGaze(dt);
         evaluate(lastState);
         if (phase === "running") {
           let target = null;
@@ -778,9 +951,17 @@ export function createScenarioRunner({ stage, arView, vitals, containerEl, manif
           } catch {
             target = null;
           }
-          if (target) safeVitals((v) => v.set(target));
+          if (target) setVitals(target);
         }
       }
+      if (sc && ctx && phase !== "idle") {
+        try {
+          sc.onTick?.(world, ctx, dt);
+        } catch {
+          /* ignore */
+        }
+      }
+      tickPatient(dt);
       tickHud(dt);
     } catch (e) {
       if (!tick._warned) {

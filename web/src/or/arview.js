@@ -13,7 +13,7 @@ import { LABELS, SURGEON } from "./constants.js";
 // and leaves the center column free for the patient, tray and handoff.
 
 const EYE_FALLBACK = { x: SURGEON.position.x, y: SURGEON.position.y + 1.62, z: SURGEON.position.z };
-const LOOK = new THREE.Vector3(0.32, 0.9, -0.3); // across the abdomen toward the tray
+const LOOK = new THREE.Vector3(0.22, 0.9, -0.25); // across the abdomen toward the tray; keeps the field (NDC ~-0.22,-0.14) clear of the left HUD column
 const SURGEON_FOV = 66;
 const SURGEON_NEAR = 0.02;
 const FLY_S = 1.2;
@@ -22,6 +22,14 @@ const HUD_FADE_S = 0.3;
 const PANEL_FADE_S = 0.3;
 const HUD_D = 1; // HUD plane distance in front of the camera
 const HIDE_HEAD_DIST = 0.45;
+// look-around (surgeon view): yaw relative to the default view, pitch absolute (natural head range)
+const YAW_MAX = THREE.MathUtils.degToRad(75);
+const PITCH_MIN = THREE.MathUtils.degToRad(-68); // a bit past -60 so the hands/handoff point are reachable
+const PITCH_MAX = THREE.MathUtils.degToRad(25);
+const FOV_MIN = 50;
+const FOV_MAX = 75;
+const LOOK_SMOOTH = 14; // 1/s
+const CLICK_PX = 5;
 
 export const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
 export const CYAN = "#5ee6ff";
@@ -202,6 +210,147 @@ export function createARView(stage, instruments, manifest, procedure) {
     }
   }
 
+  // ---------------------------------------------------------------- look-around
+  const look = { yaw: 0, pitch: 0, tYaw: 0, tPitch: 0, fov: SURGEON_FOV, tFov: SURGEON_FOV, baseYaw: 0, basePitch: 0, dist: 1 };
+  function resetLook() {
+    eyePos(eye);
+    const d = tmpT.copy(LOOK).sub(eye);
+    look.dist = Math.max(0.3, d.length());
+    look.baseYaw = Math.atan2(-d.x, -d.z);
+    look.basePitch = Math.asin(THREE.MathUtils.clamp(d.y / look.dist, -1, 1));
+    look.yaw = look.tYaw = 0;
+    look.pitch = look.tPitch = 0;
+    look.fov = look.tFov = SURGEON_FOV;
+  }
+  function clampLook() {
+    look.tYaw = THREE.MathUtils.clamp(look.tYaw, -YAW_MAX, YAW_MAX);
+    look.tPitch = THREE.MathUtils.clamp(look.tPitch, PITCH_MIN - look.basePitch, PITCH_MAX - look.basePitch);
+    look.tFov = THREE.MathUtils.clamp(look.tFov, FOV_MIN, FOV_MAX);
+  }
+  function smoothLook(dt) {
+    const a = 1 - Math.exp(-dt * LOOK_SMOOTH);
+    look.yaw += (look.tYaw - look.yaw) * a;
+    look.pitch += (look.tPitch - look.pitch) * a;
+    look.fov += (look.tFov - look.fov) * a;
+  }
+  const lookActive = () => phase === "surgeon";
+
+  let interaction = null; // interact.js instance (hover/click/gaze), set by index.js
+  const dom = stage.renderer?.domElement || null;
+  let drag = null; // { id, x, y, sx, sy, moved, dragging }
+  let hintShown = false;
+  const hintEl = document.createElement("div");
+  Object.assign(hintEl.style, {
+    position: "absolute",
+    left: "50%",
+    top: "64px",
+    transform: "translateX(-50%)",
+    zIndex: "15",
+    pointerEvents: "none",
+    padding: "6px 14px",
+    borderRadius: "999px",
+    background: "rgba(4,30,40,0.82)",
+    border: "1px solid rgba(94,230,255,0.5)",
+    color: WHITE,
+    font: `600 12.5px ${FONT}`,
+    letterSpacing: "0.3px",
+    opacity: "0",
+    transition: "opacity 0.4s",
+    whiteSpace: "nowrap",
+  });
+  hintEl.textContent = "Drag to look around · scroll to zoom · click things to act";
+  let hintT = 0;
+  try {
+    dom?.parentElement?.appendChild(hintEl);
+  } catch {
+    /* ignore */
+  }
+  function hideHint() {
+    if (hintT > 0) hintT = Math.min(hintT, 0.01);
+  }
+  function tickHint(dt) {
+    if (!hintShown && phase === "surgeon" && phaseT > 0.3) {
+      hintShown = true;
+      hintT = 7;
+    }
+    if (hintT > 0) hintT -= dt;
+    const on = hintT > 0 && phase === "surgeon";
+    const want = on ? "1" : "0";
+    if (hintEl.style.opacity !== want) hintEl.style.opacity = want;
+  }
+
+  function onPointerDown(e) {
+    if (!lookActive()) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: 0, dragging: false };
+    try {
+      dom.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+  }
+  function onPointerMove(e) {
+    if (!lookActive()) return;
+    if (drag && e.pointerId === drag.id) {
+      const dx = e.clientX - drag.x;
+      const dy = e.clientY - drag.y;
+      drag.x = e.clientX;
+      drag.y = e.clientY;
+      drag.moved = Math.max(drag.moved, Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy));
+      if (!drag.dragging && drag.moved >= CLICK_PX) {
+        drag.dragging = true;
+        interaction?.setPointer(null);
+        hideHint();
+      }
+      if (drag.dragging) {
+        // grab-the-world: the scene follows the cursor (~1:1 at the current fov)
+        const k = THREE.MathUtils.degToRad(look.fov) / Math.max(200, dom.clientHeight || 800);
+        look.tYaw += dx * k;
+        look.tPitch += dy * k;
+        clampLook();
+      }
+      return;
+    }
+    if (e.pointerType === "mouse") interaction?.setPointer(e.clientX, e.clientY);
+  }
+  function endDrag(e, cancelled) {
+    if (!drag || e.pointerId !== drag.id) return;
+    const wasClick = !drag.dragging && drag.moved < CLICK_PX;
+    drag = null;
+    try {
+      dom.releasePointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    if (!lookActive()) return;
+    if (wasClick && !cancelled) interaction?.click(e.clientX, e.clientY);
+    if (e.pointerType === "mouse") interaction?.setPointer(e.clientX, e.clientY);
+  }
+  function onWheel(e) {
+    if (!lookActive()) return;
+    e.preventDefault();
+    look.tFov += Math.sign(e.deltaY) * Math.min(4, Math.abs(e.deltaY) * 0.02);
+    clampLook();
+  }
+  if (dom) {
+    dom.addEventListener("pointerdown", onPointerDown);
+    dom.addEventListener("pointermove", onPointerMove);
+    dom.addEventListener("pointerup", (e) => endDrag(e, false));
+    dom.addEventListener("pointercancel", (e) => endDrag(e, true));
+    dom.addEventListener("pointerleave", () => {
+      if (!drag) interaction?.setPointer(null);
+    });
+    dom.addEventListener("wheel", onWheel, { passive: false });
+  }
+  function tickPointer() {
+    if (!dom) return;
+    const active = lookActive();
+    interaction?.setEnabled(active);
+    if (!active && drag) drag = null;
+    const cur = !active ? "" : drag?.dragging ? "grabbing" : interaction?.hoverKey?.() ? "pointer" : "grab";
+    if (dom.style.cursor !== cur) dom.style.cursor = cur;
+  }
+
   function startPhase(p) {
     phase = p;
     phaseT = 0;
@@ -224,6 +373,7 @@ export function createARView(stage, instruments, manifest, procedure) {
     }
     controls.enabled = false;
     quietControls();
+    if (phase !== "surgeon" && phase !== "hudOut" && phase !== "in") resetLook();
     if (phase === "hudOut") phase = "surgeon";
     else if (phase !== "in" && phase !== "surgeon") startPhase("in");
   }
@@ -251,7 +401,10 @@ export function createARView(stage, instruments, manifest, procedure) {
 
   function surgeonPose(outP, outT) {
     eyePos(outP);
-    outT.copy(LOOK);
+    const yaw = look.baseYaw + look.yaw;
+    const pitch = look.basePitch + look.pitch;
+    const cp = Math.cos(pitch);
+    outT.set(outP.x - Math.sin(yaw) * cp * look.dist, outP.y + Math.sin(pitch) * look.dist, outP.z - Math.cos(yaw) * cp * look.dist);
     if (swayAmp > 0) {
       const t = elapsed;
       outP.x += swayAmp * 0.006 * Math.sin(t * 0.71);
@@ -271,15 +424,16 @@ export function createARView(stage, instruments, manifest, procedure) {
       surgeonPose(tmpP, tmpT);
       tmpP.lerpVectors(from.pos, tmpP, k);
       tmpT.lerpVectors(from.target, tmpT, k);
-      applyCamera(tmpP, tmpT, from.fov + (SURGEON_FOV - from.fov) * k, SURGEON_NEAR);
+      applyCamera(tmpP, tmpT, from.fov + (look.fov - from.fov) * k, SURGEON_NEAR);
       if (phaseT >= FLY_S) {
         phase = "surgeon";
         phaseT = 0;
       }
     } else if (phase === "surgeon" || phase === "hudOut") {
       swayAmp = Math.min(1, swayAmp + dt);
+      smoothLook(dt);
       surgeonPose(tmpP, tmpT);
-      applyCamera(tmpP, tmpT, SURGEON_FOV, SURGEON_NEAR);
+      applyCamera(tmpP, tmpT, look.fov, SURGEON_NEAR);
       if (phase === "hudOut" && hudAlpha <= 0) startPhase("out");
     } else if (phase === "out") {
       const k = ease(Math.min(1, phaseT / FLY_S));
@@ -331,7 +485,7 @@ export function createARView(stage, instruments, manifest, procedure) {
   let layoutKey = "";
   let layoutInfo = null; // last computed HUD rects (HUD-plane units, camera space), for add-on panels
   function layout() {
-    const key = `${camera.aspect.toFixed(4)}|${camera.fov.toFixed(3)}`;
+    const key = `${camera.aspect.toFixed(4)}|${camera.fov.toFixed(2)}`;
     if (key === layoutKey) return;
     layoutKey = key;
     const halfH = HUD_D * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
@@ -802,6 +956,8 @@ export function createARView(stage, instruments, manifest, procedure) {
     try {
       elapsed += dt;
       tickCamera(dt);
+      tickPointer();
+      tickHint(dt);
       tickHud(dt);
       tickMarkers(dt);
     } catch (e) {
@@ -884,6 +1040,9 @@ export function createARView(stage, instruments, manifest, procedure) {
     update,
     tick,
     setOverride,
+    setInteraction: (i) => (interaction = i || null),
+    isSurgeonView: () => phase === "surgeon",
+    getLook: () => ({ phase, yaw: THREE.MathUtils.radToDeg(look.yaw), pitch: THREE.MathUtils.radToDeg(look.basePitch + look.pitch), fov: look.fov }),
     hud, // camera-parented group; add-on panels go here at z = -layout.d
     getHudAlpha: () => hudAlpha,
     getLayout: () => (hud.visible ? layoutInfo : null),
