@@ -50,6 +50,20 @@
       <button id="stop">Stop</button>
       <button id="reset">Reset</button>
     </div>
+    <h2 style="font-size:14px;margin:8px 0 0;">Imaging / AR</h2>
+    <label>Study
+      <select id="study">
+        <option value="">none</option>
+        <option value="dev_ct">dev_ct</option>
+        <option value="dev_xr">dev_xr</option>
+      </select>
+    </label>
+    <label style="flex-direction:row;align-items:center;gap:8px;">
+      <input type="checkbox" id="ar"> AR overlay
+    </label>
+    <label>Slice <span id="sliceVal">0</span>
+      <input type="range" id="slice" min="0" max="19" value="0">
+    </label>
     <pre id="log"></pre>
   </aside>
 
@@ -106,7 +120,24 @@
       return realFetch(input, init);
     };
 
-    const or = createOR(document.querySelector("#or"), { patients: [], studies: [] });
+    const DEV_SLICES = Array.from({ length: 20 }, (_, i) => `dev/${String(i).padStart(3, "0")}.svg`);
+    const DEV_MANIFEST = {
+      patients: [],
+      studies: [
+        {
+          id: "dev_ct", patientId: "p1", modality: "CT", bodyPart: "abdomen",
+          description: "Dev CT", date: "2026-11-24",
+          slices: DEV_SLICES, windows: { default: [0, 255] },
+        },
+        {
+          id: "dev_xr", patientId: "p1", modality: "XR", bodyPart: "chest",
+          description: "Dev XR", date: "2026-11-28",
+          slices: ["dev/000.svg"], windows: { default: [0, 255] },
+        },
+      ],
+    };
+
+    const or = createOR(document.querySelector("#or"), DEV_MANIFEST);
     or.update(current);
 
     const sel = document.getElementById("instrument");
@@ -145,6 +176,27 @@
       or.update(current);
       log("reset");
     });
+
+    // Imaging / AR controls
+    const studyEl = document.getElementById("study");
+    const arEl = document.getElementById("ar");
+    const sliceEl = document.getElementById("slice");
+    const sliceValEl = document.getElementById("sliceVal");
+
+    function onImagingChange() {
+      current = structuredClone(current);
+      const sliceIndex = Number(sliceEl.value);
+      current.viewer.studyId = studyEl.value || null;
+      current.viewer.sliceIndex = sliceIndex;
+      current.ar.overlayVisible = arEl.checked;
+      sliceValEl.textContent = String(sliceIndex);
+      or.update(current);
+      log(`imaging: study=${studyEl.value || "none"} slice=${sliceIndex} ar=${arEl.checked}`);
+    }
+
+    studyEl.addEventListener("change", onImagingChange);
+    arEl.addEventListener("change", onImagingChange);
+    sliceEl.addEventListener("input", onImagingChange);
   </script>
 </body>
 </html>
