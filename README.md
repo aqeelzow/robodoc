@@ -20,9 +20,14 @@ Spoken slice numbers are 1-based. `viewer.sliceIndex` is 0-based. The abdomen CT
 
 ## Instant stop
 
-VoiceOS has to finish hearing the phrase and pick a tool before `robot.stop` arrives, so the arm keeps moving through that wait. The page has a separate ear that never goes through the model.
+VoiceOS does not call `robot.stop` until its model has finished the utterance, so "give me the scalpel" can still start, or keep going, after the surgeon has already said stop.
 
-Before a demo, click **Arm instant stop** and allow the microphone (Chrome). The button turns red and says **Hearing stop**. Saying stop, freeze, or halt posts `POST /api/estop` with an empty body. The bridge cancels the current move, puts the instrument back, and broadcasts `stopped` on the same SSE channel the scene already watches. For the next 5 seconds a spoken hand or return is refused, so a tool call VoiceOS already started cannot restart the arm. The on-screen STOP button, Esc, and the text box still work immediately. Reset clears the hold.
+Two shortcuts run on this machine and do not wait for that:
+
+- **Ctrl+Alt while the arm is moving.** That is the VoiceOS talk key. The arm drops the instrument back on its tray slot and returns home on the keypress. It does not finish the handoff.
+- **The word "stop", heard locally.** Before the demo, click **Arm instant stop** and allow the microphone. The button turns red and says **Hearing stop**. A small on-device model (not VoiceOS, and not a cloud transcript) posts `POST /api/estop` as soon as it hears "stop". Use this when the arm has not started yet: the original "give me the scalpel" tool call is refused for the next 12 seconds, so the late answer cannot start the move. Reset clears that pause.
+
+The RoboDoc tab has to be focused for Ctrl+Alt to reach the page. The on-screen STOP button and Esc do the same retract.
 
 ## Demo without voice
 

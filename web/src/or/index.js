@@ -109,6 +109,37 @@ export function createOR(containerEl, manifest) {
   let lastTaskId = null;
   let firstUpdate = true;
   let needsHome = false;
+  let lastState = null;
+  let retracting = false;
+  let cancelledTaskId = null;
+
+  // Stop must not finish the handoff. Drop anything in the gripper back on its
+  // tray slot and send the arm home, instead of freezing it over the surgeon.
+  function retractToTray(state) {
+    if (retracting) return;
+    retracting = true;
+    const name = run?.name || held;
+    if (run?.id) cancelledTaskId = run.id;
+    const slot = name ? slotOf(state, name) : 0;
+    gen += 1;
+    arm.freeze();
+    if (run) endTaskVisuals(run.name);
+    run = null;
+    if (name && held === name) placeNow(name, "tray", slot);
+    arm.setGrip(false, 90);
+    arm.tweenTo("home", 380);
+    arm.setStatus("stopped");
+    focus("default");
+    needsHome = false;
+  }
+
+  window.addEventListener("robodoc-estop", () => {
+    try {
+      retractToTray(lastState);
+    } catch (e) {
+      console.warn("[or] estop retract failed", e);
+    }
+  });
 
   stage.onFrame((dt) => {
     arm.update(dt);
@@ -289,17 +320,24 @@ export function createOR(containerEl, manifest) {
     }
     try {
       if (!state || !state.robot) return;
+      lastState = state;
       const robot = state.robot;
       const status = robot.status || "idle";
       const task = robot.currentTask || null;
       arm.setStatus(status);
 
       if (status === "stopped") {
-        if (run) abort();
-        else arm.freeze();
+        if (task) cancelledTaskId = task.id;
+        retractToTray(state);
         focus("default");
-        needsHome = true;
         if (task) lastTaskId = task.id; // never resume a task after a stop
+        firstUpdate = false;
+        return;
+      }
+
+      retracting = false;
+      if (task && task.id === cancelledTaskId) {
+        arm.setStatus("stopped");
         firstUpdate = false;
         return;
       }

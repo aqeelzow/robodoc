@@ -5,7 +5,7 @@
 // sends commands and renders what comes back over SSE.
 
 import fixture from "../../shared/fixtures/state.json";
-import { startEstopListener } from "./estop.js";
+import { noteEstopRobot, startEstopListener } from "./estop.js";
 
 // Person 3 and 4 modules are picked up automatically once they exist, so nobody
 // has to edit this file (and no merge conflicts) when they land:
@@ -72,6 +72,7 @@ function renderHeader(state) {
     $("patient").innerHTML = `<b>${p.name}</b>, ${p.age} · ${p.procedure}`;
   }
   const status = state.robot?.status || "idle";
+  noteEstopRobot(status);
   const task = state.robot?.currentTask;
   const pill = $("robot-status");
   pill.className = `pill ${status}`;
@@ -206,10 +207,15 @@ async function init() {
     .catch(() => {});
 
   // Hard STOP: button and Esc key. Never goes through voice.
-  // "Arm instant stop" is the local ear: "stop" hits /api/estop before VoiceOS answers.
+  // Ctrl+Alt is VoiceOS's talk key. While the arm is moving, that key retracts
+  // immediately. "Arm instant stop" also hears the word "stop" on this machine.
   startEstopListener();
-  $("btn-stop").addEventListener("click", () => sendCommand("robot.stop"));
-  window.addEventListener("keydown", (e) => { if (e.key === "Escape") sendCommand("robot.stop"); });
+  const hardStop = () => {
+    window.dispatchEvent(new CustomEvent("robodoc-estop"));
+    sendCommand("robot.stop");
+  };
+  $("btn-stop").addEventListener("click", hardStop);
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape") hardStop(); });
 
   $("btn-reset").addEventListener("click", () => sendCommand("system.reset_all"));
 

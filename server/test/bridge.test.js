@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import test from "node:test";
 import { COMMAND, NO_STUDY_MESSAGE, UNKNOWN_MESSAGE } from "../../shared/commands.js";
-import { ESTOP_HOLD_MESSAGE, isEstopPhrase } from "../../shared/estop.js";
+import { ESTOP_HOLD_MESSAGE, isEstopPhrase, pushToTalkCancelsNow } from "../../shared/estop.js";
 import fixture from "../../shared/fixtures/state.json" with { type: "json" };
 import { createApp, manifestPath } from "../index.js";
 import { parseCommand } from "../parser.js";
@@ -124,6 +124,12 @@ test("stop puts a moving instrument back and reset clears a stopped arm", () => 
   assert.equal(reset.state.robot.status, "idle");
   assert.equal(reset.state.robot.pose, "home");
   assert.equal(reset.state.instruments.suction.location, "tray");
+});
+
+test("ctrl+alt cancels a handoff only while the arm is already moving", () => {
+  assert.equal(pushToTalkCancelsNow("busy"), true);
+  assert.equal(pushToTalkCancelsNow("idle"), false);
+  assert.equal(pushToTalkCancelsNow("stopped"), false);
 });
 
 test("a local estop stops the arm and holds a late voice move", () => {
