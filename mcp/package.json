@@ -1,0 +1,7 @@
+{
+  "name": "mcp",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "VoiceOS MCP server. Person 1 owns mcp/index.js."
+}
