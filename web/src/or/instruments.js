@@ -1,0 +1,225 @@
+import * as THREE from "three";
+import { CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
+import {
+  INSTRUMENT_NAMES,
+  LABELS,
+  TRAY,
+  COLORS,
+  HANDOFF_POINT,
+  slotX,
+} from "./constants.js";
+
+const GRIP_H = 0.015; // instrument origin (grip point) height above tray top; matches the arm's grip height
+
+function silver() {
+  return new THREE.MeshStandardMaterial({
+    color: COLORS.metal,
+    metalness: 0.9,
+    roughness: 0.3,
+    emissive: COLORS.highlight,
+    emissiveIntensity: 0,
+  });
+}
+
+function box(m, w, h, d, x = 0, y = 0, z = 0) {
+  const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+  o.position.set(x, y, z);
+  o.castShadow = true;
+  return o;
+}
+
+// cylinder with its axis along z
+function cylZ(m, r, len, x = 0, y = 0, z = 0, r2 = r) {
+  const geo = new THREE.CylinderGeometry(r2, r, len, 12);
+  geo.rotateX(Math.PI / 2);
+  const o = new THREE.Mesh(geo, m);
+  o.position.set(x, y, z);
+  o.castShadow = true;
+  return o;
+}
+
+// ring lying flat (in the XZ plane)
+function ring(m, r, tube, x, z) {
+  const o = new THREE.Mesh(new THREE.TorusGeometry(r, tube, 8, 20), m);
+  o.rotation.x = Math.PI / 2;
+  o.position.set(x, 0, z);
+  o.castShadow = true;
+  return o;
+}
+
+// group pivoting at (0,0,pz), rotated about y
+function pivot(pz, angle) {
+  const g = new THREE.Group();
+  g.position.z = pz;
+  g.rotation.y = angle;
+  return g;
+}
+
+const builders = {
+  scalpel(m, g) {
+    g.add(box(m, 0.014, 0.012, 0.1, 0, 0, 0.04));
+    g.add(box(m, 0.008, 0.004, 0.035, 0, 0, -0.025));
+    g.add(box(m, 0.003, 0.003, 0.03, 0, -0.001, -0.058));
+    g.add(box(m, 0.015, 0.013, 0.01, 0, 0, -0.005)); // collar
+  },
+  forceps(m, g) {
+    for (const s of [-1, 1]) {
+      const p = pivot(0.09, s * 0.06);
+      p.add(box(m, 0.007, 0.004, 0.18, 0, 0, -0.09));
+      p.add(box(m, 0.007, 0.004, 0.025, 0, 0, -0.17)); // tip
+      g.add(p);
+    }
+    g.add(box(m, 0.02, 0.006, 0.014, 0, 0, 0.09));
+  },
+  scissors(m, g) {
+    for (const s of [-1, 1]) {
+      const p = pivot(0, s * 0.1);
+      p.add(box(m, 0.008, 0.004, 0.17, 0, 0, 0));
+      g.add(p);
+      g.add(ring(m, 0.014, 0.003, s * 0.0235, 0.1));
+    }
+    g.add(cylZ(m, 0.006, 0.008, 0, 0, 0));
+  },
+  needle_driver(m, g) {
+    for (const s of [-1, 1]) {
+      const p = pivot(-0.03, s * 0.07);
+      p.add(box(m, 0.007, 0.005, 0.12, 0, 0, 0.06));
+      g.add(p);
+      g.add(ring(m, 0.012, 0.0025, s * 0.0185, 0.108));
+    }
+    g.add(box(m, 0.016, 0.008, 0.05, 0, 0, -0.06)); // short stout jaws
+    g.add(box(m, 0.012, 0.01, 0.012, 0, 0, -0.03));
+  },
+  hemostat(m, g) {
+    for (const s of [-1, 1]) {
+      const p = pivot(-0.01, s * 0.08);
+      p.add(box(m, 0.007, 0.005, 0.1, 0, 0, 0.05));
+      g.add(p);
+      g.add(ring(m, 0.015, 0.003, s * 0.0275, 0.115));
+    }
+    // curved, serrated jaws
+    for (const s of [-1, 1]) {
+      const j1 = pivot(-0.01, s * 0.02);
+      j1.add(box(m, 0.005, 0.006, 0.045, 0, 0, -0.0225));
+      const j2 = pivot(-0.045, s * -0.12);
+      j2.add(box(m, 0.005, 0.006, 0.04, 0, 0, -0.02));
+      j1.add(j2);
+      g.add(j1);
+    }
+    // ratchet teeth
+    for (let i = 0; i < 5; i++) g.add(box(m, 0.02, 0.003, 0.004, 0, 0.004, 0.06 + i * 0.008));
+  },
+  retractor(m, g) {
+    g.add(box(m, 0.012, 0.006, 0.14, 0, 0, 0.01));
+    g.add(box(m, 0.05, 0.006, 0.016, 0, 0, -0.065)); // L foot
+    g.add(box(m, 0.006, 0.022, 0.016, 0.025, 0.008, -0.065)); // lip
+    g.add(box(m, 0.006, 0.022, 0.016, -0.025, 0.008, -0.065));
+    g.add(box(m, 0.022, 0.008, 0.02, 0, 0, 0.08)); // grip
+  },
+  suction(m, g) {
+    g.add(cylZ(m, 0.005, 0.12, 0, 0, -0.02));
+    const tip = pivot(-0.08, 0.4);
+    tip.add(cylZ(m, 0.005, 0.07, 0, 0, -0.035));
+    tip.add(cylZ(m, 0.008, 0.01, 0, 0, -0.07));
+    g.add(tip);
+    g.add(box(m, 0.02, 0.016, 0.07, 0, 0, 0.07)); // handle
+    g.add(cylZ(m, 0.004, 0.03, 0, 0.004, 0.115));
+  },
+};
+
+function makeLabel(text, lift) {
+  const el = document.createElement("div");
+  el.textContent = text;
+  el.style.cssText =
+    "background:rgba(20,30,36,0.82);color:#fff;font:600 10px/1 system-ui,sans-serif;" +
+    "padding:3px 7px;border-radius:999px;white-space:nowrap;pointer-events:none;" +
+    "border:1px solid rgba(255,255,255,0.18);";
+  const label = new CSS2DObject(el);
+  label.position.set(0, lift, 0);
+  return label;
+}
+
+export function createInstruments(scene) {
+  const tray = new THREE.Group();
+  const top = TRAY.center.y;
+  const trayMat = new THREE.MeshStandardMaterial({ color: 0xaab4ba, metalness: 0.8, roughness: 0.35 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x7d8991, metalness: 0.7, roughness: 0.4 });
+  const width = TRAY.slotCount * TRAY.slotSpacing + 0.06;
+
+  const plate = box(trayMat, width, 0.016, TRAY.depth, TRAY.center.x, top - 0.008, TRAY.center.z);
+  plate.receiveShadow = true;
+  tray.add(plate);
+  // raised rim
+  const rimH = 0.012;
+  const rim = (w, d, x, z) => tray.add(box(trayMat, w, rimH, d, x, top + rimH / 2 - 0.004, z));
+  rim(width, 0.008, TRAY.center.x, TRAY.center.z - TRAY.depth / 2 + 0.004);
+  rim(width, 0.008, TRAY.center.x, TRAY.center.z + TRAY.depth / 2 - 0.004);
+  rim(0.008, TRAY.depth, TRAY.center.x - width / 2 + 0.004, TRAY.center.z);
+  rim(0.008, TRAY.depth, TRAY.center.x + width / 2 - 0.004, TRAY.center.z);
+  // slot dividers
+  for (let i = 0; i <= TRAY.slotCount; i++) {
+    const x = TRAY.center.x + (i - TRAY.slotCount / 2) * TRAY.slotSpacing;
+    tray.add(box(darkMat, 0.003, 0.004, TRAY.depth - 0.04, x, top + 0.002, TRAY.center.z));
+  }
+  // Mayo stand: pole + base
+  const poleH = top - 0.02;
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, poleH, 14), trayMat);
+  pole.position.set(TRAY.center.x, poleH / 2 + 0.04, TRAY.center.z);
+  pole.castShadow = true;
+  tray.add(pole);
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.19, 0.04, 24), darkMat);
+  base.position.set(TRAY.center.x, 0.02, TRAY.center.z);
+  base.castShadow = true;
+  base.receiveShadow = true;
+  tray.add(base);
+  scene.add(tray);
+
+  const meshes = {};
+  const materials = {};
+  INSTRUMENT_NAMES.forEach((name, idx) => {
+    const g = new THREE.Group();
+    g.name = name;
+    const m = silver(); // one material instance per instrument
+    materials[name] = m;
+    // build into an inner body, then drop it so its lowest point sits on the tray
+    // top while the group origin (grip point) stays GRIP_H above it
+    const body = new THREE.Group();
+    builders[name](m, body);
+    body.updateMatrixWorld(true);
+    const minY = new THREE.Box3().setFromObject(body).min.y;
+    body.position.y = -(GRIP_H + minY);
+    g.add(body);
+    g.add(makeLabel(LABELS[name] || name, 0.06 + (idx % 2) * 0.035));
+    meshes[name] = g;
+    scene.add(g);
+  });
+
+  function slotPosition(i) {
+    return new THREE.Vector3(slotX(i), TRAY.center.y + GRIP_H, TRAY.center.z);
+  }
+
+  function place(name, location, slot) {
+    const obj = meshes[name];
+    if (!obj || location === "moving") return;
+    scene.attach(obj); // detaches from any parent (e.g. the gripper)
+    obj.scale.set(1, 1, 1);
+    obj.rotation.set(0, 0, 0);
+    const idx = Number.isInteger(slot) ? slot : Math.max(0, INSTRUMENT_NAMES.indexOf(name));
+    if (location === "tray") {
+      obj.position.copy(slotPosition(idx));
+    } else if (location === "surgeon") {
+      const spread = (idx - (TRAY.slotCount - 1) / 2) * 0.05;
+      obj.position.set(HANDOFF_POINT.x + spread, HANDOFF_POINT.y, HANDOFF_POINT.z);
+    }
+  }
+
+  function setHighlight(name, on) {
+    const m = materials[name];
+    if (!m) return;
+    m.emissiveIntensity = on ? 1.2 : 0;
+  }
+
+  INSTRUMENT_NAMES.forEach((name, i) => place(name, "tray", i));
+
+  return { tray, meshes, slotPosition, place, setHighlight };
+}
