@@ -9,7 +9,7 @@ import {
   slotX,
 } from "./constants.js";
 
-const REST_OFFSET = 0.014; // instrument origin height above tray top
+const GRIP_H = 0.015; // instrument origin (grip point) height above tray top; matches the arm's grip height
 
 function silver() {
   return new THREE.MeshStandardMaterial({
@@ -181,14 +181,21 @@ export function createInstruments(scene) {
     g.name = name;
     const m = silver(); // one material instance per instrument
     materials[name] = m;
-    builders[name](m, g);
+    // build into an inner body, then drop it so its lowest point sits on the tray
+    // top while the group origin (grip point) stays GRIP_H above it
+    const body = new THREE.Group();
+    builders[name](m, body);
+    body.updateMatrixWorld(true);
+    const minY = new THREE.Box3().setFromObject(body).min.y;
+    body.position.y = -(GRIP_H + minY);
+    g.add(body);
     g.add(makeLabel(LABELS[name] || name, 0.06 + (idx % 2) * 0.035));
     meshes[name] = g;
     scene.add(g);
   });
 
   function slotPosition(i) {
-    return new THREE.Vector3(slotX(i), TRAY.center.y + REST_OFFSET, TRAY.center.z);
+    return new THREE.Vector3(slotX(i), TRAY.center.y + GRIP_H, TRAY.center.z);
   }
 
   function place(name, location, slot) {

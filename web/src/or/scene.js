@@ -6,9 +6,21 @@ import {
   PATIENT,
   SURGEON,
   HANDOFF_POINT,
-  CAMERA,
+  CAMERA as BASE_CAMERA,
+  TRAY,
   COLORS,
 } from "./constants.js";
+
+// Locally tuned framing (constants.js CAMERA is left untouched). Projected with
+// a three.js camera at the real panel aspect (~1056x800): tray, robot base and
+// arm, table, patient and surgeon all land inside +-0.68 NDC (>=15% margin).
+// The stock camera fit too but put the surgeon's feet at -0.83 NDC, nearly
+// clipped; pulling back/up a bit and aiming lower centers the content.
+const CAMERA = {
+  position: { x: 2.7, y: 2.3, z: 2.7 },
+  target: { x: 0.4, y: 0.8, z: -0.3 },
+  fov: BASE_CAMERA.fov,
+};
 
 function mat(color, opts = {}) {
   return new THREE.MeshStandardMaterial({ color, roughness: 0.7, metalness: 0.05, ...opts });
@@ -191,10 +203,17 @@ export function createStage(containerEl) {
   const camera = new THREE.PerspectiveCamera(CAMERA.fov, w0 / h0, 0.05, 50);
   camera.position.set(CAMERA.position.x, CAMERA.position.y, CAMERA.position.z);
 
+  let lowfx = false;
+  try {
+    lowfx = new URLSearchParams(window.location.search).has("lowfx");
+  } catch {
+    /* ignore */
+  }
+
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.shadowMap.enabled = true;
+  renderer.setPixelRatio(lowfx ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = !lowfx;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.setSize(w0, h0);
   renderer.domElement.style.display = "block";
@@ -225,7 +244,7 @@ export function createStage(containerEl) {
 
   buildRoom(scene);
   buildTable(scene);
-  buildSurgicalLight(scene);
+  const spot = buildSurgicalLight(scene);
   buildSurgeon(scene);
   const handoffMarker = buildHandoffMarker(scene);
 
@@ -235,6 +254,74 @@ export function createStage(containerEl) {
     return () => callbacks.delete(cb);
   }
   onFrame((dt) => handoffMarker.userData.update(dt));
+
+  function disableShadows() {
+    if (!renderer.shadowMap.enabled) return;
+    renderer.shadowMap.enabled = false;
+    spot.castShadow = false;
+    scene.traverse((o) => {
+      const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+      for (const m of ms) m.needsUpdate = true;
+    });
+  }
+  if (lowfx) disableShadows();
+
+  // auto-detect slow GPUs: average frame time over the first ~3s
+  let perfTime = 0;
+  let perfFrames = 0;
+  let perfDone = lowfx;
+  let perfSkip = 5; // ignore warm-up frames (shader compile)
+  function perfSample(rawDt) {
+    if (perfDone) return;
+    if (perfSkip > 0) {
+      perfSkip--;
+      return;
+    }
+    perfTime += rawDt;
+    perfFrames++;
+    if (perfTime >= 3) {
+      perfDone = true;
+      const avgMs = (perfTime / perfFrames) * 1000;
+      if (avgMs > 22) {
+        disableShadows();
+        console.info(`[or] avg frame ${avgMs.toFixed(1)}ms > 22ms, shadows turned off`);
+      }
+    }
+  }
+
+  // camera focus drift: "tray" nudges target/camera toward the tray-handoff
+  // midpoint, "default" returns. Cancelled if the user starts orbiting.
+  const defTarget = new THREE.Vector3(CAMERA.target.x, CAMERA.target.y, CAMERA.target.z);
+  const defPos = new THREE.Vector3(CAMERA.position.x, CAMERA.position.y, CAMERA.position.z);
+  const focusPoint = new THREE.Vector3(
+    (TRAY.center.x + HANDOFF_POINT.x) / 2,
+    (TRAY.center.y + HANDOFF_POINT.y) / 2,
+    (TRAY.center.z + HANDOFF_POINT.z) / 2
+  );
+  const trayDelta = focusPoint.clone().sub(defTarget).multiplyScalar(0.35);
+  const trayTarget = defTarget.clone().add(trayDelta);
+  const trayPos = defPos.clone().add(trayDelta.clone().multiplyScalar(0.6));
+  const drift = { active: false, t: 0, dur: 1.2, fromT: new THREE.Vector3(), toT: new THREE.Vector3(), fromP: new THREE.Vector3(), toP: new THREE.Vector3() };
+  controls.addEventListener("start", () => {
+    drift.active = false;
+  });
+  function setCameraFocus(mode) {
+    const tray = mode === "tray";
+    drift.fromT.copy(controls.target);
+    drift.fromP.copy(camera.position);
+    drift.toT.copy(tray ? trayTarget : defTarget);
+    drift.toP.copy(tray ? trayPos : defPos);
+    drift.t = 0;
+    drift.active = true;
+  }
+  onFrame((dt) => {
+    if (!drift.active) return;
+    drift.t = Math.min(1, drift.t + dt / drift.dur);
+    const k = drift.t * drift.t * (3 - 2 * drift.t); // smoothstep
+    controls.target.lerpVectors(drift.fromT, drift.toT, k);
+    camera.position.lerpVectors(drift.fromP, drift.toP, k);
+    if (drift.t >= 1) drift.active = false;
+  });
 
   function resize() {
     const w = Math.max(1, containerEl.clientWidth);
@@ -253,7 +340,9 @@ export function createStage(containerEl) {
   function loop() {
     if (!running) return;
     raf = requestAnimationFrame(loop);
-    const dt = Math.min(clock.getDelta(), 0.1);
+    const rawDt = clock.getDelta();
+    perfSample(rawDt);
+    const dt = Math.min(rawDt, 0.1);
     for (const cb of [...callbacks]) cb(dt);
     controls.update();
     renderer.render(scene, camera);
@@ -272,5 +361,5 @@ export function createStage(containerEl) {
     ld.remove();
   }
 
-  return { scene, camera, renderer, controls, onFrame, handoffMarker, dispose };
+  return { scene, camera, renderer, controls, onFrame, handoffMarker, setCameraFocus, dispose };
 }
