@@ -115,6 +115,7 @@ function describe(entry) {
     "robot.stop": "stop",
     "robot.reset": "reset robot",
     "system.reset_all": "reset all",
+    "robot.complete": "handoff done",
   }[entry.type];
   return label || entry.type.replace(/^[a-z]+\./, "").replaceAll("_", " ");
 }
@@ -132,7 +133,7 @@ function renderLog(log) {
   $("log").innerHTML = entries
     .map(
       (e, i) => `<li class="${e.ok ? "" : "bad"} ${isNew && i === 0 ? "new" : ""}">
-        <span>${e.source === "voice" ? "🎙" : "⌨"}</span>
+        <span>${e.source === "voice" ? "🎙" : e.source === "scene" ? "🤖" : "⌨"}</span>
         <span>${timeOf(e.ts)}</span>
         <span class="msg">${escapeHtml(e.message || "")}</span>
       </li>`
@@ -143,7 +144,8 @@ function renderLog(log) {
     $("banner-text").innerHTML =
       `<span class="said">${escapeHtml(describe(newest))}</span> → ` +
       `<span class="reply ${newest.ok ? "" : "bad"}">${escapeHtml(newest.message || "")}</span>`;
-    $("banner").querySelector(".banner-icon").textContent = newest.source === "voice" ? "🎙" : "⌨";
+    $("banner").querySelector(".banner-icon").textContent =
+      newest.source === "voice" ? "🎙" : newest.source === "scene" ? "🤖" : "⌨";
     if (isNew && lastLogId !== null) {
       const b = $("banner");
       b.classList.remove("flash");
