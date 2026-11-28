@@ -128,6 +128,22 @@ function buildSurgeon(scene) {
   // cap and mask (front is -z, toward the table)
   g.add(mesh(new THREE.SphereGeometry(0.115, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), scrubs, 0, 1.69, 0));
   g.add(mesh(new THREE.BoxGeometry(0.12, 0.07, 0.04), mat(0xf2f6f7), 0, 1.65, -0.095));
+  // AR glasses: dark frame + translucent cyan lenses on the face (-z)
+  const frameMat = mat(0x14181c, { roughness: 0.4 });
+  const lensMat = new THREE.MeshStandardMaterial({
+    color: 0x66e8ff, emissive: 0x1aa8c8, emissiveIntensity: 0.6,
+    transparent: true, opacity: 0.45, roughness: 0.1,
+  });
+  g.add(mesh(new THREE.BoxGeometry(0.2, 0.014, 0.02), frameMat, 0, 1.715, -0.1));
+  for (const s of [-1, 1]) {
+    g.add(mesh(new THREE.BoxGeometry(0.085, 0.045, 0.008), lensMat, s * 0.05, 1.695, -0.106));
+    g.add(mesh(new THREE.BoxGeometry(0.01, 0.01, 0.12), frameMat, s * 0.1, 1.71, -0.04));
+  }
+  // eye-level anchor for the surgeon's view camera
+  const surgeonHead = new THREE.Object3D();
+  surgeonHead.position.set(0, 1.7, -0.08);
+  g.add(surgeonHead);
+  g.userData.surgeonHead = surgeonHead;
   // arms reaching toward the handoff point (-z)
   for (const s of [-1, 1]) {
     const arm = mesh(new THREE.CapsuleGeometry(0.045, 0.4, 4, 10), scrubs, s * 0.2, 1.35, -0.16);
@@ -245,7 +261,8 @@ export function createStage(containerEl) {
   buildRoom(scene);
   buildTable(scene);
   const spot = buildSurgicalLight(scene);
-  buildSurgeon(scene);
+  const surgeonGroup = buildSurgeon(scene);
+  const surgeonHead = surgeonGroup.userData.surgeonHead;
   const handoffMarker = buildHandoffMarker(scene);
 
   const callbacks = new Set();
@@ -364,5 +381,5 @@ export function createStage(containerEl) {
     ld.remove();
   }
 
-  return { scene, camera, renderer, controls, onFrame, handoffMarker, setCameraFocus, dispose };
+  return { scene, camera, renderer, controls, onFrame, handoffMarker, surgeonHead, setCameraFocus, dispose };
 }
