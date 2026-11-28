@@ -38,7 +38,58 @@ export function createViewer(containerEl, manifest) {
   const status = element("div", "p4-status");
   status.setAttribute("role", "status");
   panel.append(canvas, ...hud, position, toolbar);
-  root.append(list, panel, status);
+  const resize = element("div", "p4-resize");
+  resize.tabIndex = 0;
+  resize.setAttribute("role", "separator");
+  resize.setAttribute("aria-orientation", "horizontal");
+  resize.setAttribute("aria-label", "Viewer height");
+  resize.title = "Drag to resize, or use the up and down arrows";
+  const minimumHeight = 280;
+  function setHeight(value) {
+    const maximum = Math.max(minimumHeight, window.innerHeight);
+    const height = Math.round(Math.min(maximum, Math.max(minimumHeight, value)));
+    root.style.height = height + "px";
+  }
+  function reportHeight() {
+    const height = Math.round(root.getBoundingClientRect().height);
+    resize.setAttribute("aria-valuemin", minimumHeight);
+    resize.setAttribute("aria-valuemax", Math.max(height, minimumHeight, window.innerHeight));
+    resize.setAttribute("aria-valuenow", height);
+    resize.setAttribute("aria-valuetext", height + " pixels");
+  }
+  let dragOffset = 0;
+  resize.addEventListener("pointerdown", event => {
+    if (event.button !== 0) return;
+    dragOffset = root.getBoundingClientRect().height - event.clientY;
+    resize.setPointerCapture(event.pointerId);
+  });
+  resize.addEventListener("pointermove", event => {
+    if (resize.hasPointerCapture(event.pointerId)) setHeight(event.clientY + dragOffset);
+  });
+  resize.addEventListener("keydown", event => {
+    if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const current = root.getBoundingClientRect().height;
+    const heights = { ArrowUp: current - 32, ArrowDown: current + 32,
+      Home: minimumHeight, End: window.innerHeight };
+    setHeight(heights[event.key]);
+  });
+  const expand = element("button", "", "Full screen");
+  expand.type = "button";
+  expand.hidden = !document.fullscreenEnabled;
+  expand.addEventListener("click", async () => {
+    try {
+      if (document.fullscreenElement === root) await document.exitFullscreen();
+      else await root.requestFullscreen();
+    } catch {
+      status.textContent = "Full screen unavailable.";
+    }
+  });
+  root.addEventListener("fullscreenchange", () => {
+    expand.textContent = document.fullscreenElement === root ? "Exit full screen" : "Full screen";
+  });
+  root.append(list, panel, status, resize);
+  new ResizeObserver(reportHeight).observe(root);
   containerEl.append(root);
 
   const cache = new Map();
@@ -158,6 +209,7 @@ export function createViewer(containerEl, manifest) {
         button(presetLabel(preset), "imaging.window", { preset })),
       button("Reset", "imaging.reset_view"),
       button("Close", "imaging.close"),
+      expand,
     );
     if (!cache.has(study.id)) {
       const pending = Promise.all(study.slices.map(loadImage)).catch(error => {

@@ -83,3 +83,26 @@
 }
 .p4-card span { grid-row: 2; }
 .p4-card button { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+
+.p4-viewer {
+  grid-template-rows: minmax(0, 1fr) 12px;
+}
+.p4-panel, .p4-studies { min-height: 0; }
+.p4-studies { overflow: auto; }
+.p4-resize {
+  grid-row: 2;
+  cursor: ns-resize;
+  touch-action: none;
+  background: #16181c;
+  display: grid;
+  place-items: center;
+}
+.p4-resize::after {
+  content: "";
+  width: 44px;
+  height: 2px;
+  background: #89909b;
+}
+.p4-resize:focus-visible { outline: 1px solid #ffd76a; outline-offset: -2px; }
+.p4-viewer:fullscreen { height: 100%; width: 100%; grid-template-rows: 1fr; }
+.p4-viewer:fullscreen .p4-resize { display: none; }
