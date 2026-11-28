@@ -106,7 +106,9 @@ function count(state) {
 function stop(state) {
   const next = structuredClone(state);
   const task = next.robot.currentTask;
-  next.robot.status = "stopped";
+  // Ready for the next request. Stop cancels this move only; it does not lock the arm.
+  next.robot.status = "idle";
+  next.robot.pose = "home";
   next.robot.currentTask = null;
   if (!task) return { ok: true, message: "Stopped.", state: next, clearTask: true };
 

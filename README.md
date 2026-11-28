@@ -24,8 +24,8 @@ VoiceOS does not call `robot.stop` until its model has finished the utterance, s
 
 Two shortcuts run on this machine and do not wait for that:
 
-- **Ctrl+Alt while the arm is moving.** That is the VoiceOS talk key. The arm drops the instrument back on its tray slot and returns home on the keypress. It does not finish the handoff.
-- **The word "stop", heard locally.** Before the demo, click **Arm instant stop** and allow the microphone. The button turns red and says **Hearing stop**. A small on-device model (not VoiceOS, and not a cloud transcript) posts `POST /api/estop` as soon as it hears "stop". Use this when the arm has not started yet: the original "give me the scalpel" tool call is refused for the next 12 seconds, so the late answer cannot start the move. Reset clears that pause.
+- **Ctrl+Alt while the arm is moving.** That is the VoiceOS talk key. The arm drops the instrument back on its tray slot and returns home on the keypress. It does not finish the handoff. The arm is then idle and the next spoken request, such as "give me the suction", runs normally.
+- **The word "stop", heard locally.** Before the demo, click **Arm instant stop** and allow the microphone. The button turns red and says **Hearing stop**. A small on-device model posts `POST /api/estop` as soon as it hears "stop", including before the arm has started.
 
 The RoboDoc tab has to be focused for Ctrl+Alt to reach the page. The on-screen STOP button and Esc do the same retract.
 
