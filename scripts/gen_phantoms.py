@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate synthetic phantom studies for VoiceOR (no real patient data).
+"""Generate synthetic phantom studies for RoboDoc (no real patient data).
 
 Outputs into web/public/studies/:
   s1/000.png ... s1/059.png   CT abdomen stack, 512x512, 8-bit grayscale
