@@ -1,85 +1,96 @@
-import { isEstopPhrase } from "../../shared/estop.js";
+import { pushToTalkCancelsNow } from "../../shared/estop.js";
 
-const REPEAT_MS = 1500;
+const REPEAT_MS = 700;
+const WORD_SCORE = 0.75;
+
+let robotStatus = "idle";
+let lastFire = 0;
+
+export function noteEstopRobot(status) {
+  robotStatus = status || "idle";
+}
+
+function fire() {
+  const now = Date.now();
+  if (now - lastFire < REPEAT_MS) return;
+  lastFire = now;
+  robotStatus = "stopped";
+  window.dispatchEvent(new CustomEvent("robodoc-estop"));
+  fetch("/api/estop", { method: "POST", keepalive: true, cache: "no-store" }).catch(() => {});
+}
+
+function watchPushToTalk() {
+  let down = false;
+
+  window.addEventListener("keydown", (event) => {
+    if (event.repeat || down) return;
+    const combo = event.ctrlKey && event.altKey && (event.key === "Control" || event.key === "Alt");
+    if (!combo) return;
+    down = true;
+    if (pushToTalkCancelsNow(robotStatus)) fire();
+  });
+
+  const release = (event) => {
+    if (!event.ctrlKey || !event.altKey) down = false;
+  };
+  window.addEventListener("keyup", release);
+  window.addEventListener("blur", () => {
+    down = false;
+  });
+}
+
+async function listenForStop(button) {
+  button.textContent = "Loading ear…";
+  const tf = await import("@tensorflow/tfjs");
+  const speechCommands = await import("@tensorflow-models/speech-commands");
+  await tf.ready();
+  const modelUrl = new URL("/models/estop/model.json", window.location.origin).href;
+  const metadataUrl = new URL("/models/estop/metadata.json", window.location.origin).href;
+  const recognizer = speechCommands.create("BROWSER_FFT", null, modelUrl, metadataUrl);
+  await recognizer.ensureModelLoaded();
+  const labels = recognizer.wordLabels();
+
+  await recognizer.listen((result) => {
+    const scores = result.scores;
+    let best = 0;
+    let score = 0;
+    for (let i = 0; i < scores.length; i += 1) {
+      if (scores[i] > score) {
+        score = scores[i];
+        best = i;
+      }
+    }
+    if (labels[best] === "stop" && score >= WORD_SCORE) fire();
+  }, {
+    includeSpectrogram: false,
+    probabilityThreshold: WORD_SCORE,
+    invokeCallbackOnNoiseAndUnknown: false,
+    overlapFactor: 0.8,
+  });
+
+  button.classList.add("live");
+  button.textContent = "Hearing stop";
+}
 
 /**
- * Local hard stop. Chrome hears "stop", "freeze", or "halt" on this machine
- * and posts /api/estop immediately. VoiceOS is not on this path.
- * The driver clicks the button once so the browser may use the microphone.
+ * Ctrl+Alt retracts a moving arm without waiting for VoiceOS.
+ * The button starts an on-device listener for the word "stop", used when the
+ * handoff has been asked for but the arm has not started.
  */
 export function startEstopListener() {
   const button = document.getElementById("estop-ear");
+  watchPushToTalk();
   if (!button) return;
 
-  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SpeechRecognition) {
-    button.textContent = "Instant stop needs Chrome";
-    button.disabled = true;
-    return;
-  }
-
-  let armed = false;
-  let lastFire = 0;
-  const recognition = new SpeechRecognition();
-  recognition.continuous = true;
-  recognition.interimResults = true;
-  recognition.lang = "en-US";
-
-  try {
-    const GrammarList = window.SpeechGrammarList || window.webkitSpeechGrammarList;
-    if (GrammarList) {
-      const grammars = new GrammarList();
-      grammars.addFromString("#JSGF V1.0; grammar estop; public <estop> = stop | freeze | halt ;", 1);
-      recognition.grammars = grammars;
-    }
-  } catch {
-    // The grammar list is optional. Open-word recognition still checks the phrase.
-  }
-
-  function fire() {
-    const now = Date.now();
-    if (now - lastFire < REPEAT_MS) return;
-    lastFire = now;
-    fetch("/api/estop", { method: "POST", keepalive: true, cache: "no-store" }).catch(() => {});
-  }
-
-  recognition.onresult = (event) => {
-    for (let i = event.resultIndex; i < event.results.length; i += 1) {
-      const text = event.results[i][0]?.transcript ?? "";
-      if (isEstopPhrase(text)) {
-        fire();
-        return;
-      }
-    }
-  };
-
-  recognition.onerror = (event) => {
-    if (event.error === "not-allowed" || event.error === "service-not-allowed") {
-      armed = false;
-      button.classList.remove("live");
-      button.textContent = "Mic blocked";
-    }
-  };
-
-  recognition.onend = () => {
-    if (!armed) return;
-    window.setTimeout(() => {
-      if (armed) start();
-    }, 200);
-  };
-
-  function start() {
-    try {
-      recognition.start();
-      button.classList.add("live");
-      button.textContent = "Hearing stop";
-    } catch {
-      // start() throws if a session is already running. The live label still stands.
-    }
-  }
-
+  let started = false;
   button.addEventListener("click", () => {
-    armed = true;
-    start();
+    if (started) return;
+    started = true;
+    listenForStop(button).catch((error) => {
+      started = false;
+      button.classList.remove("live");
+      button.textContent = "Ear failed";
+      console.warn("[estop] local listener failed", error);
+    });
   });
 }
