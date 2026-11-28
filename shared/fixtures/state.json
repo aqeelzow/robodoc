@@ -22,7 +22,12 @@
     "pan": { "x": 0.2, "y": -0.2 },
     "window": "soft_tissue"
   },
-  "ar": { "overlayVisible": false },
+  "ar": {
+    "overlayVisible": false,
+    "view": "room",
+    "panels": { "steps": true, "scan": true, "diagram": true }
+  },
+  "procedure": { "stepIndex": 0 },
   "log": [
     { "id": "l_4", "ts": 1764343260000, "source": "voice", "type": "robot.hand_instrument", "args": { "instrument": "scalpel" }, "ok": true, "message": "Handing scalpel to surgeon." },
     { "id": "l_3", "ts": 1764343230000, "source": "voice", "type": "imaging.window", "args": { "preset": "soft_tissue" }, "ok": true, "message": "Soft tissue window." },
