@@ -1,5 +1,7 @@
 # Person 1: VoiceOS + MCP Integration
 
+> **Spec update:** Add a `reset_all` tool (13 tools total; no confirmation needed is fine, but use a confirmation card if they work). Make the `count_instruments` description cover "count", "instrument count", "are we missing anything", "is everything back on the tray". Count is now the headline feature, so test it by voice early. See SPEC.md sections 0, 4.2 and 8.
+
 **You own:** `mcp/` and everything inside VoiceOS (install, registration, tool descriptions, confirmation cards).
 **You depend on:** Person 2's bridge server at `http://localhost:3000` (a stub is ready by 0:30; until then, return hardcoded text).
 **Others depend on you for:** voice working end to end, and the list of phrases that work reliably for the demo.

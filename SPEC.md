@@ -4,7 +4,21 @@
 **Team:** 5 people
 
 > **4-hour scope cuts (vs. the original 6-hour plan):** one patient only (no `select_patient`), two studies (CT stack + chest X-ray, no MRI), no `pan_image` tool (zoom `region` covers it), no command queue (robot rejects new requests while busy), no Web Speech API fallback (text box + `demo.sh` only), synthetic phantom images only. The **only** stretch goal is the AR scan overlay (section 1, below), started after Checkpoint 2 passes. Confirmation cards have a hard cutoff at 1:45.
-**One-liner:** A surgeon who is scrubbed in can't touch a mouse. VoiceOR lets them speak to a (simulated) robotic scrub assistant that hands over instruments, and to an imaging assistant that pulls up and manipulates CT scans and X-rays, all hands-free through VoiceOS.
+**One-liner:** A surgeon who is scrubbed in can't touch a mouse. VoiceOR lets them speak to a (simulated) robotic scrub assistant that hands over and **tracks every instrument**, and to an imaging assistant that pulls up and manipulates CT scans and X-rays, all hands-free through VoiceOS, with a full audit trail.
+
+**The story we tell:** sterile surgeons can't touch anything, so today they shout to a nurse to scroll a scan or pass an instrument. The bigger problem underneath: an instrument left inside a patient is a "never event." VoiceOR tracks every instrument from tray to surgeon and back, and the log proves the count before closing.
+
+---
+
+## 0. Judging rubric (prelims: 100 points, top 4 per group advance, 12 finalists)
+
+| Category | Points | What we do about it |
+|---|---|---|
+| Technical execution | 30 | Core flow must never break. Reset all between judges. Arm has a glide fallback (see Person 3) |
+| Impact | 25 | Lead with sterility, land on the instrument count and audit log (retained instruments are a never event). One real, cited statistic on the slide (Person 5 looks it up) |
+| Innovation | 20 | Say it out loud: "One voice layer drives imaging, the robot and the audit trail together, through standard MCP tools, so the same commands could run a real arm." Use the positioning table in section 1 |
+| Design / UX | 15 | Real-looking radiology viewer, always-visible instrument count, obvious robot status |
+| Pitch | 10 | One or two slides max. The demo is the pitch |
 
 ---
 
@@ -14,8 +28,11 @@
 1. **3D operating room** in the browser: a table, an instrument tray, and a robot arm that picks up an instrument and hands it to the surgeon's position on voice command.
 2. **Imaging viewer** in the same web app: open a patient's CT, X-ray or MRI by voice, scroll slices, zoom, pan, change window presets and reset.
 3. **VoiceOS integration** through a local MCP server: every action is a VoiceOS tool call, and robot actions go through a confirmation step.
-4. **Live action log** showing every command, who issued it (voice or manual) and the result, which doubles as an audit trail.
-5. **Fallback controls** (text box plus buttons) so the demo still works if voice or VoiceOS fails.
+4. **Instrument tracking (headline feature):** an always-visible count panel ("6 of 7 on tray, scalpel with surgeon") plus the `count_instruments` voice command.
+5. **Live action log** showing every command, who issued it (voice or manual) and the result, which doubles as the audit trail.
+6. **Hard STOP button:** a large red on-screen button that sends `robot.stop` directly, never through voice or AI.
+7. **Reset all:** one button and one command that restores the whole demo (instruments, arm, viewer, overlay, log) so we can demo to judges back to back.
+8. **Fallback controls** (text box plus buttons) so the demo still works if voice or VoiceOS fails.
 
 ### Non-goals
 - No real hardware, real kinematics or computer vision. The arm animates between hardcoded poses.
@@ -144,14 +161,16 @@ Other endpoints:
 |---|---|---|
 | `robot.hand_instrument` | `instrument` (enum) | Instrument must be on the tray. Creates a task, robot goes `busy`, the scene animates tray → surgeon, then the instrument's location becomes `surgeon` |
 | `robot.return_instrument` | `instrument` (enum) | Reverse: surgeon → tray |
-| `robot.count_instruments` | none | Returns e.g. "6 of 7 on the tray. Scalpel is with the surgeon." No animation |
-| `robot.stop` | none | Cancels the current task immediately and freezes the arm. Always allowed, never needs confirmation |
+| `robot.count_instruments` | none | **Headline feature.** Returns e.g. "6 of 7 on the tray. Scalpel is with the surgeon." When all 7 are on the tray: "All 7 instruments accounted for." No animation |
+| `robot.stop` | none | Cancels the current task immediately and freezes the arm. Always allowed, never needs confirmation. Also sent by the on-screen STOP button with `source: "manual"` |
 | `robot.reset` | none | All instruments back to the tray, arm to home pose |
 
 Instrument enum: `scalpel`, `forceps`, `scissors`, `needle_driver`, `hemostat`, `retractor`, `suction`.
 The server also accepts common synonyms and maps them: "clamp" → `hemostat`, "needle holder" → `needle_driver`, "tweezers" → `forceps`.
 
 If the robot is `busy`, new hand/return commands are **rejected** with "Still handing the scalpel, ask again in a moment." (4-hour build: no queue.)
+
+**Safety note on stop:** voice "stop" goes through VoiceOS's agent choosing a tool, which can take a second or more. Fine for a demo, not for a real robot. The on-screen STOP button bypasses voice entirely. In the pitch: "In a real operating room, stop would be a local hard keyword or pedal with no AI in the loop. Voice is for convenience, never for safety."
 
 **Imaging**
 | Command type | Args | Behavior |
@@ -169,6 +188,11 @@ If the robot is `busy`, new hand/return commands are **rejected** with "Still ha
 | Command type | Args | Behavior |
 |---|---|---|
 | `ar.toggle_overlay` | `visible` (bool) | Shows/hides the scan overlay in the 3D OR. Fails with "Open a CT first." if no CT is open |
+
+**System**
+| Command type | Args | Behavior |
+|---|---|---|
+| `system.reset_all` | none | Restores the full initial state: instruments on tray, arm home, viewer closed, overlay hidden, log cleared. Used between judges. Also a button in the UI |
 
 *(`system.select_patient` is cut in the 4-hour build: one patient only.)*
 
@@ -210,6 +234,7 @@ If the robot is `busy`, new hand/return commands are **rejected** with "Still ha
 - `instrument.location`: `tray` | `moving` | `surgeon`
 - `pan` is in normalized units: -1 to 1 is the full image width/height, 0 is centered.
 - `log` keeps the last 50 entries.
+- The instrument count panel is derived from `instruments` on the client; no extra state needed.
 
 **Robot task lifecycle:** command arrives → server sets the instrument to `moving`, robot to `busy`, broadcasts → scene sees a new `currentTask.id`, plays the animation (~3s), POSTs `/api/robot/complete` → server sets the final location, takes the next item from the queue, broadcasts. **If no web client confirms within 6s, the server completes the task itself**, so the MCP side never hangs when the browser is closed.
 
@@ -255,13 +280,14 @@ No real identifiable patient data, ever.
 ## 5. MCP tools (what VoiceOS sees)
 
 One tool per command in 4.2, named with underscores:
-`hand_instrument`, `return_instrument`, `count_instruments`, `stop_robot`, `reset_robot`, `list_studies`, `open_study`, `change_slice`, `zoom_image`, `set_window`, `reset_view`, `close_study` (12 tools in the 4-hour build), plus `toggle_ar_overlay` only if the AR stretch goal ships.
+`hand_instrument`, `return_instrument`, `count_instruments`, `stop_robot`, `reset_robot`, `list_studies`, `open_study`, `change_slice`, `zoom_image`, `set_window`, `reset_view`, `close_study`, `reset_all` (13 tools in the 4-hour build), plus `toggle_ar_overlay` only if the AR stretch goal ships.
 
 Rules:
 - **Descriptions matter most.** VoiceOS's agent picks tools from them. Each description says when to use it and gives example phrases, e.g. `open_study`: *"Open a patient's medical image (CT, X-ray, MRI). Use when the surgeon says things like 'pull up the CT', 'show me the chest X-ray from today', 'bring up last week's scan'. If unsure which study, call list_studies first."*
+- `count_instruments` description should cover "count", "instrument count", "are we missing anything", "is everything back on the tray".
 - Each tool handler is ~5 lines: POST to `/api/command`, return `message` as the text result. Return `isError: true` when `ok` is false.
 - If the bridge server isn't running, return "The OR system isn't running." instead of throwing.
-- **Confirmation:** `hand_instrument`, `return_instrument` and `reset_robot` should use VoiceOS's confirmation card if the manifest supports it (check docs.voiceos.com; the build guide doesn't document the manifest format). `stop_robot` must **never** require confirmation. If confirmation cards can't be made to work by 2:30, skip them and mention the design in the pitch.
+- **Confirmation:** `hand_instrument`, `return_instrument`, `reset_robot` and `reset_all` should use VoiceOS's confirmation card if the manifest supports it (check docs.voiceos.com; the build guide doesn't document the manifest format). `stop_robot` must **never** require confirmation. If confirmation cards can't be made to work by 2:30, skip them and mention the design in the pitch.
 - Register in VoiceOS: **Settings → Integrations → Custom Integrations → Add**, launch command `node /absolute/path/to/voiceor/mcp/index.js`.
 
 ---
@@ -272,15 +298,15 @@ Everyone works against the contracts in section 4. Frontend people start from `s
 
 ### Person 1 — VoiceOS + MCP integration
 - Install VoiceOS, confirm a hello-world MCP tool fires by voice **within the first 45 minutes** (biggest unknown, do it first).
-- Write `mcp/index.js` with all 14 tools and zod schemas.
-- Tune tool descriptions by actually speaking to it: "hand me the clamp", "zoom into the top left", "go back five slices", "show the X-ray from today".
+- Write `mcp/index.js` with all 13 tools and zod schemas.
+- Tune tool descriptions by actually speaking to it: "hand me the clamp", "zoom into the top left", "go back five slices", "show the X-ray from today", "count instruments".
 - Research and implement confirmation cards for robot tools.
 - Own the list of phrases that work reliably, for the demo script.
 - **Done when:** every command in 4.2 works by voice against the real server.
 
 ### Person 2 — Bridge server, state, integration lead
-- `server/`: routes, SSE, state reducer, all command handlers, robot task lifecycle and timeout, queue, synonym mapping, `when` date resolution for studies.
-- `server/parser.js`: simple keyword parser for the fallback text box ("zoom in", "next slice", "hand scalpel").
+- `server/`: routes, SSE, state reducer, all command handlers, robot task lifecycle and timeout, busy rejection, synonym mapping, `when` date resolution for studies, `system.reset_all`.
+- `server/parser.js`: simple keyword parser for the fallback text box ("zoom in", "next slice", "hand scalpel", "count", "stop", "reset all").
 - `scripts/demo.sh`: curl the full demo end to end.
 - Ship a stub server returning fixture state **by 0:45** so others can integrate early.
 - Own merges to `main` and the integration checkpoints in section 7.
@@ -292,6 +318,7 @@ Everyone works against the contracts in section 4. Frontend people start from `s
 - Robot arm: base + 2–3 jointed segments + gripper, built from primitives. Animate between named poses (`home`, `above_slot_N`, `grip_slot_N`, `handoff`) with tweening, and carry the instrument along.
 - React to `currentTask` changes, POST `/api/robot/complete` at the end; on `stopped`, freeze instantly with a red status glow.
 - Camera: fixed nice angle plus orbit controls; optional smooth camera move toward the tray during a handoff.
+- **Fallback rule:** if the arm isn't animating a handoff by Checkpoint 2, switch to the instrument gliding from tray to surgeon on its own (no arm). Judges score whether it works, not the joints.
 - **Stretch after Checkpoint 2:** AR scan overlay (section 1).
 - **Done when:** the scene correctly animates hand, return, stop and reset driven only by state.
 
@@ -305,9 +332,12 @@ Everyone works against the contracts in section 4. Frontend people start from `s
 
 ### Person 5 — App shell, data, demo and pitch
 - `web/src/main.js`: page layout (3D OR left ~55%, viewer right ~45%, log strip + command box at bottom), SSE client that fans state out to the scene and viewer, a "listening/last command" banner, dark clinical theme.
-- Fallback: text command box (posts to `/api/text`) and a browser mic button using the Web Speech API as a second backup.
-- Studies: write the phantom-generation script (Python/PIL or Node canvas) for at least one CT stack (~60 slices), one chest X-ray, one head MRI stack; then source openly licensed images if time allows. Write the manifest and `CREDITS.md`.
-- Demo script, pitch slides (problem → **existing OR tools landscape** → demo → architecture → safety/audit log → future: real arm, PACS/OHIF, AR via same tools), and a **recorded backup video by 3:15**.
+- **Instrument count panel**, always visible: "6 of 7 on tray · scalpel with surgeon", turns green with "All 7 accounted for".
+- **Big red STOP button** (posts `robot.stop` directly) and a **Reset all** button (posts `system.reset_all`).
+- Fallback: text command box (posts to `/api/text`). No Web Speech API fallback (cut).
+- Studies: write the phantom-generation script (Python/PIL or Node canvas) for one CT stack (~60 slices) and one chest X-ray (MRI cut). Write the manifest and `CREDITS.md`.
+- Demo script, pitch slides (problem → **never-event statistic, cited** → **existing OR tools landscape** → demo → architecture → safety/audit log → future: real arm, PACS/OHIF, AR via same tools), and a **recorded backup video by 3:15**.
+- From Checkpoint 2: speak the demo lines while Person 1 tunes tool descriptions.
 - **Done when:** the app is presentable and the demo can run three ways (voice, text box, `demo.sh`).
 
 ---
@@ -321,26 +351,37 @@ Everyone works against the contracts in section 4. Frontend people start from `s
 | **1:00 — Checkpoint 1** | Text box → server → state change visible in both panels (even if crude) |
 | **1:45 — Checkpoint 2** | Voice → MCP → server → arm animates a handoff; voice opens a CT and zooms. Confirmation cards working or dropped |
 | **2:45 — Feature freeze** | Bug fixes, polish, phrase tuning only |
-| **3:15** | Backup video recorded. Full demo rehearsed twice |
+| **3:15** | Backup video recorded. Full 2-minute prelim demo rehearsed twice, pressing Reset all between runs |
 | **3:30–4:00** | Final rehearsal, submission, pitch |
 
-If a checkpoint slips by more than 15 minutes, cut in this order: confirmation cards → `count_instruments` → window presets → X-ray study.
+If a checkpoint slips by more than 15 minutes, cut in this order: AR overlay → confirmation cards → arm (use the glide fallback) → window presets → X-ray study. **Never cut `count_instruments`, the count panel, STOP or Reset all:** they're cheap and they carry the Impact score.
 
 ---
 
-## 8. Demo script (~2 minutes)
+## 8. Demo script
 
-1. **Problem (15s):** "Scrubbed-in surgeons can't touch anything non-sterile. Today they shout to a nurse to scroll a scan or pass an instrument. Existing fixes need gesture cameras or memorized voice menus."
-2. "Pull up Jordan's CT from Tuesday." → viewer opens the CT.
-3. "Go to the middle." → "Zoom into the upper right." → "Switch to soft tissue window."
-3b. *(if the AR overlay made it)* "Show the overlay." → the slice appears floating over the patient in the 3D room. "Go forward ten slices." → plane moves through the body in sync with the viewer.
-4. "Hand me the scalpel." → confirmation card → confirm → arm picks and hands over.
-5. "Hand me the forceps." *(while busy)* → "Still handing the scalpel, ask again in a moment." (no queue in the 4-hour build)
-6. "Stop!" → arm freezes instantly, no confirmation. "Reset."
-7. "Count instruments." → spoken count.
-8. "Show me today's chest X-ray." → X-ray opens.
-9. Point at the action log: every voice command is recorded with time and result, which gives a full audit trail.
-10. **Close (15s):** "The robot here is a digital twin. The same MCP tools can drive a real arm by swapping the bridge's output to a serial port, and a real PACS or OHIF viewer over DICOMweb."
+### Prelim version (~2 minutes, the one we rehearse)
+1. **Problem (15s):** "Scrubbed-in surgeons can't touch anything non-sterile. Today they shout to a nurse to scroll a scan or pass an instrument. And an instrument left inside a patient is a never event." (statistic on the slide)
+2. "Pull up Jordan's CT from Tuesday." → "Go to the middle." → "Zoom into the upper right." → "Switch to soft tissue window."
+3. *(if the AR overlay made it)* "Show the overlay." → "Go forward ten slices." → plane moves through the body in sync with the viewer.
+4. "Hand me the scalpel." → confirmation card → confirm → arm hands it over. Count panel updates.
+5. "Stop!" → arm freezes. Point at the red STOP button: "In a real OR, stop never goes through AI." Then "Reset."
+6. **"Count instruments."** → "6 of 7 on the tray. Scalpel is with the surgeon." Point at the audit log: every command recorded with time, source and result.
+7. **Close (15s):** "VoiceOR is a natural-language voice layer for the software surgeons already use. The robot here is a digital twin; the same MCP tools can drive a real arm over serial, and a real PACS or OHIF viewer over DICOMweb."
+8. Press **Reset all** before the next judge.
+
+### Finals extras (only if time allows)
+- "Hand me the forceps." *(while busy)* → "Still handing the scalpel, ask again in a moment."
+- "Show me today's chest X-ray." → X-ray opens.
+- "Return the scalpel." → "Count instruments." → "All 7 instruments accounted for."
+
+### Judge questions to prep
+| Question | Answer |
+|---|---|
+| Doesn't voice control in the OR already exist? | Yes, as fixed command menus or separate tools (see the positioning table). We put imaging, instrument handling and the count/audit trail behind one natural-language layer on standard MCP tools |
+| Is voice stop safe? | No, and we say so. Voice is for convenience; stop is a button here and would be a local hard keyword or pedal in a real OR |
+| What if it mishears an instrument? | Confirmation card before any robot motion, synonym mapping, and the log shows exactly what was understood |
+| Why VoiceOS? | It turns natural speech into the right tool call with arguments and speaks results back, and confirmation cards give a safety step for free |
 
 ---
 
@@ -350,7 +391,10 @@ If a checkpoint slips by more than 15 minutes, cut in this order: confirmation c
 |---|---|
 | VoiceOS setup or MCP registration is harder than expected | P1 starts there at minute 0; text box + `demo.sh` keep everyone else unblocked |
 | VoiceOS picks the wrong tool | Specific tool descriptions with example phrases; test with the exact demo phrases |
-| three.js arm eats the whole day | Hardcoded poses + tweening only; no inverse kinematics |
+| three.js arm eats the whole day | Hardcoded poses + tweening only; no inverse kinematics; glide fallback if not working by Checkpoint 2 |
+| Voice "stop" is too slow | On-screen STOP button bypasses voice; say it in the pitch |
+| Demoing to several judges in a row | Reset all button and command; rehearse using it |
+| Loud demo room | Headset mic, tested at the venue |
 | Venue wifi drops (CDN, VoiceOS cloud) | Install all npm packages early; no CDN imports; backup video |
 | Image licensing | Phantoms first; credits file for anything external |
 | Merge conflicts | Each person owns their folder; only P2 edits `shared/` after 0:20 |
@@ -362,3 +406,4 @@ If a checkpoint slips by more than 15 minutes, cut in this order: confirmation c
 - Does VoiceOS on our laptops support confirmation cards for custom MCP integrations, and what manifest format do they need? (P1 checks docs.voiceos.com.)
 - Which laptop runs the demo (must be Mac or Windows for VoiceOS)?
 - Team name and final product name (placeholder: **VoiceOR**).
+- The never-event statistic for the slide (Person 5 finds and cites a real source).
