@@ -75,6 +75,14 @@ function render(state) {
       ? `Robot: ${task.action === "hand" ? "handing" : "returning"} ${INSTRUMENT_LABELS[task.instrument] || task.instrument}`
       : status === "stopped" ? "Robot: STOPPED" : "Robot: idle";
 
+  // Resume only makes sense while the arm is stopped; say what it will pick back up.
+  const resume = $("btn-resume");
+  resume.hidden = status !== "stopped";
+  const interrupted = state.robot?.stoppedTask;
+  resume.textContent = interrupted
+    ? `RESUME ▶ ${interrupted.action === "hand" ? "hand" : "return"} ${INSTRUMENT_LABELS[interrupted.instrument] || interrupted.instrument}`
+    : "RESUME";
+
   const log = state.log || [];
   const newest = log.slice().sort((a, b) => b.ts - a.ts)[0];
   if (newest && newest.id !== lastLogId) {
@@ -119,6 +127,7 @@ async function init() {
     .catch(() => {});
 
   $("btn-stop").addEventListener("click", () => sendCommand("robot.stop"));
+  $("btn-resume").addEventListener("click", () => sendCommand("robot.resume"));
   window.addEventListener("keydown", (e) => { if (e.key === "Escape") sendCommand("robot.stop"); });
 
   $("cmd").addEventListener("submit", async (e) => {

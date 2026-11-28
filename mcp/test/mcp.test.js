@@ -50,12 +50,12 @@ test("lists every tool, matching the manifest", async () => {
     assert.deepEqual(t.inputSchema, m.inputSchema, `${t.name} schema drift; run npm run manifest`);
     assert.ok(t.description.length > 40, `${t.name} needs a real description`);
   }
-  assert.equal(tools.length, 15);
+  assert.equal(tools.length, 16);
 });
 
 test("confirmation cards only on robot motion and resets, never on stop", () => {
   const withCard = manifest.tools.filter((t) => t.confirmation).map((t) => t.name).sort();
-  assert.deepEqual(withCard, ["hand_instrument", "reset_all", "reset_robot", "return_instrument"]);
+  assert.deepEqual(withCard, ["hand_instrument", "reset_all", "reset_robot", "resume_robot", "return_instrument"]);
   for (const t of manifest.tools.filter((x) => x.confirmation)) {
     const items = t.confirmation.root.footer[0].items;
     assert.equal(items.filter((i) => i.role === "confirm").length, 1);

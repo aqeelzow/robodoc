@@ -244,6 +244,47 @@
       }
     },
     {
+      "name": "resume_robot",
+      "title": "Resume robot",
+      "description": "Unfreeze the robot arm after a stop and continue the task it was doing when it was stopped, if any. Use for 'resume', 'continue', 'carry on', 'go ahead', 'unfreeze the robot', 'okay, keep going'. Only use after the arm was stopped.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "confirmation": {
+        "schemaVersion": 1,
+        "root": {
+          "type": "card",
+          "title": "Resume the robot arm",
+          "children": [
+            {
+              "type": "text",
+              "text": "The arm will start moving again and finish the task it was doing when it was stopped.",
+              "variant": "body",
+              "color": "muted"
+            }
+          ],
+          "footer": [
+            {
+              "type": "actions",
+              "items": [
+                {
+                  "label": "Cancel",
+                  "role": "cancel"
+                },
+                {
+                  "label": "Resume",
+                  "role": "confirm",
+                  "color": "accent"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
       "name": "reset_robot",
       "title": "Reset robot",
       "description": "Reset the robot only: send every instrument back to the tray and the arm to its home position. Use for 'reset', 'reset the robot', 'reset the arm', 'arm home', 'unfreeze', 'resume' after a stop. Does not touch the imaging viewer. For resetting the whole demo use reset_all.",

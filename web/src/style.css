@@ -56,6 +56,15 @@ body { background: var(--bg); color: var(--text); font-family: var(--font); }
   box-shadow: 0 0 0 3px rgba(255, 77, 79, 0.25), 0 4px 18px rgba(255, 77, 79, 0.35);
 }
 .btn-stop:hover { filter: brightness(1.1); }
+.btn-resume {
+  font: 800 15px var(--font); letter-spacing: 1.5px;
+  color: #06231d; background: #3ddc97;
+  border: none; border-radius: 10px; padding: 9px 18px; cursor: pointer; margin-right: 8px;
+  box-shadow: 0 0 0 3px rgba(61, 220, 151, 0.25), 0 4px 18px rgba(61, 220, 151, 0.3);
+}
+.btn-resume[hidden] { display: none; }
+.btn-resume:hover { filter: brightness(1.08); }
+.btn-resume:active { transform: scale(0.97); }
 .btn-stop:active { transform: scale(0.97); }
 
 .cmdbar {

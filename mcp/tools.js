@@ -166,6 +166,21 @@ export const TOOLS = [
     inputSchema: NO_ARGS,
   },
   {
+    name: "resume_robot",
+    title: "Resume robot",
+    command: "robot.resume",
+    description:
+      "Unfreeze the robot arm after a stop and continue the task it was doing when it was stopped, if any. " +
+      "Use for 'resume', 'continue', 'carry on', 'go ahead', 'unfreeze the robot', 'okay, keep going'. " +
+      "Only use after the arm was stopped.",
+    inputSchema: NO_ARGS,
+    confirmation: card(
+      "Resume the robot arm",
+      [{ type: "text", text: "The arm will start moving again and finish the task it was doing when it was stopped.", variant: "body", color: "muted" }],
+      "Resume",
+    ),
+  },
+  {
     name: "reset_robot",
     title: "Reset robot",
     command: "robot.reset",

@@ -62,6 +62,9 @@ export function parseCommand(text) {
   const phrase = normalizePhrase(text);
   if (!phrase) return null;
 
+  if (/^(resume|continue|carry on|unfreeze)( the)?( robot| arm)?$/.test(phrase)) {
+    return { type: COMMAND.RESUME, args: {} };
+  }
   if (/^(stop|freeze|halt)$/.test(phrase) || /^(stop|freeze|halt)( the)?( robot| arm)?$/.test(phrase)) {
     return { type: COMMAND.STOP, args: {} };
   }

@@ -46,6 +46,7 @@ export const COMMAND = Object.freeze({
   RETURN_INSTRUMENT: "robot.return_instrument",
   COUNT_INSTRUMENTS: "robot.count_instruments",
   STOP: "robot.stop",
+  RESUME: "robot.resume",
   RESET: "robot.reset",
   LIST_STUDIES: "imaging.list_studies",
   OPEN_STUDY: "imaging.open_study",

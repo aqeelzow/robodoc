@@ -125,6 +125,32 @@ test("stop puts a moving instrument back and reset clears a stopped arm", () => 
   assert.equal(reset.state.instruments.suction.location, "tray");
 });
 
+test("resume restarts the task a stop interrupted", () => {
+  const subject = store();
+  dispatch(subject, COMMAND.HAND_INSTRUMENT, { instrument: "scalpel" });
+  const stopped = dispatch(subject, COMMAND.STOP);
+  assert.deepEqual(stopped.state.robot.stoppedTask, { action: "hand", instrument: "scalpel" });
+
+  const resumed = dispatch(subject, COMMAND.RESUME);
+  assert.equal(resumed.ok, true);
+  assert.equal(resumed.message, "Resuming. Handing scalpel to surgeon.");
+  assert.equal(resumed.state.robot.status, "busy");
+  assert.equal(resumed.state.robot.currentTask.instrument, "scalpel");
+  assert.equal(resumed.state.robot.stoppedTask, undefined);
+
+  const again = dispatch(subject, COMMAND.RESUME);
+  assert.equal(again.ok, false);
+  assert.equal(again.message, "The arm isn't stopped.");
+
+  subject.complete(resumed.task.id);
+  dispatch(subject, COMMAND.STOP);
+  const idle = dispatch(subject, COMMAND.RESUME);
+  assert.equal(idle.message, "Resumed. The arm is ready.");
+  assert.equal(idle.state.robot.status, "idle");
+  assert.equal(parseCommand("resume")?.type, COMMAND.RESUME);
+  assert.equal(parseCommand("continue the robot")?.type, COMMAND.RESUME);
+});
+
 test("return is the mirror of hand", () => {
   const subject = store();
   const handed = dispatch(subject, COMMAND.HAND_INSTRUMENT, { instrument: "retractor" });

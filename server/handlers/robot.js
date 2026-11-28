@@ -43,6 +43,7 @@ function startTask(state, action, instrumentId, ctx) {
     startedAt: ctx.nowMs,
   };
   next.instruments[instrumentId].location = "moving";
+  delete next.robot.stoppedTask;
   next.robot.status = "busy";
   next.robot.currentTask = task;
   next.robot.pose = action === "hand" ? `above_slot_${next.instruments[instrumentId].slot}` : "handoff";
@@ -108,7 +109,12 @@ function stop(state) {
   const task = next.robot.currentTask;
   next.robot.status = "stopped";
   next.robot.currentTask = null;
-  if (!task) return { ok: true, message: "Stopped.", state: next, clearTask: true };
+  if (!task) {
+    delete next.robot.stoppedTask;
+    return { ok: true, message: "Stopped.", state: next, clearTask: true };
+  }
+  // Remember what was interrupted so robot.resume can pick it up again.
+  next.robot.stoppedTask = { action: task.action, instrument: task.instrument };
 
   const back = task.action === "hand" ? "tray" : "surgeon";
   if (next.instruments[task.instrument].location === "moving") {
@@ -131,12 +137,30 @@ function reset(state) {
   next.robot.status = "idle";
   next.robot.pose = "home";
   next.robot.currentTask = null;
+  delete next.robot.stoppedTask;
   return {
     ok: true,
     message: "All instruments are back on the tray.",
     state: next,
     clearTask: true,
   };
+}
+
+function resume(state, ctx) {
+  if (state.robot.status !== "stopped") return fail(state, "The arm isn't stopped.");
+  const next = structuredClone(state);
+  const interrupted = next.robot.stoppedTask;
+  delete next.robot.stoppedTask;
+  next.robot.status = "idle";
+  if (interrupted) {
+    const where = next.instruments[interrupted.instrument]?.location;
+    const ready = interrupted.action === "hand" ? where === "tray" : where === "surgeon";
+    if (ready) {
+      const started = startTask(next, interrupted.action, interrupted.instrument, ctx);
+      return { ...started, message: `Resuming. ${started.message}` };
+    }
+  }
+  return { ok: true, message: "Resumed. The arm is ready.", state: next, clearTask: true };
 }
 
 export function handleRobot(state, type, args, ctx) {
@@ -149,6 +173,8 @@ export function handleRobot(state, type, args, ctx) {
       return count(state);
     case COMMAND.STOP:
       return stop(state);
+    case COMMAND.RESUME:
+      return resume(state, ctx);
     case COMMAND.RESET:
       return reset(state);
     default:
