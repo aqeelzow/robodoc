@@ -236,7 +236,7 @@ export const SCENARIOS = [
         id: "zoom",
         kind: "say",
         label: "Zoom in on the gallbladder",
-        hint: "Try: 'zoom into the upper left'",
+        hint: "Try: 'zoom in on the left side'",
         done: (s, ctx) => isCTOpen(s, ctx) && Number(s?.viewer?.zoom) > 1,
       },
       {

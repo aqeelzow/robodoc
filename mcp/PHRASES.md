@@ -42,7 +42,7 @@ When the swap finishes (scene or 10 s fallback): "Suction is with the surgeon. H
 | Scenario | Say, in order |
 |---|---|
 | 1. Bleed | "Hand me the suction" → click the blood → "hand me the clamp" → click the artery |
-| 2. Check the CT, then clip | "Pull up the CT from Tuesday" → "zoom into the upper left" → "hand me the clamp" → click the cystic duct. Bonus: "soft tissue window" |
+| 2. Check the CT, then clip | "Pull up the CT from Tuesday" → "zoom in on the left side" → "hand me the clamp" → click the cystic duct. Bonus: "soft tissue window" |
 | 3. Count before closing | "Count instruments" → click the forceps in the field → "return the forceps" → "count instruments". Bonus: "pull up the chest X-ray" |
 
 ## Multi-step to try
