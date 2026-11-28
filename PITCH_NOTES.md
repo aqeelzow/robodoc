@@ -6,6 +6,6 @@
 - Retained surgical items are **#1 on Canada's list of 15 hospital "never events"** (Canadian Patient Safety Institute, 2015). [Source](https://www.law360.ca/ca/articles/1750581)
 - Accreditation Canada has **required surgical teams to count instruments** after procedures since 2011. [CBC](https://www.cbc.ca/news/canada/toronto/medical-devices-left-in-patients-1.5364248)
 
-**Suggested slide line:** "553 items left inside Canadian patients in 2 years. It's the #1 never event. VoiceOR counts every instrument, every time."
+**Suggested slide line:** "553 items left inside Canadian patients in 2 years. It's the #1 never event. RoboDoc counts every instrument, every time."
 
 Caveat if a judge asks: the CIHI figure covers hospitals in 9 provinces, and the data is from 2016 to 2018.

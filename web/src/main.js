@@ -1,4 +1,4 @@
-// VoiceOR app shell (Person 5).
+// RoboDoc app shell (Person 5).
 // Renders the header, instrument count, STOP / Reset all, banner, action log and
 // text command box, and fans state out to the 3D OR (Person 3) and viewer (Person 4).
 // The bridge server owns all state: this file never changes state locally, it only
