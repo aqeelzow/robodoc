@@ -20,14 +20,9 @@ Spoken slice numbers are 1-based. `viewer.sliceIndex` is 0-based. The abdomen CT
 
 ## Instant stop
 
-VoiceOS does not call `robot.stop` until its model has finished the utterance, so "give me the scalpel" can still start, or keep going, after the surgeon has already said stop.
+Saying "stop" into VoiceOS does nothing. The arm keeps going.
 
-Two shortcuts run on this machine and do not wait for that:
-
-- **Ctrl+Alt while the arm is moving.** That is the VoiceOS talk key. The arm drops the instrument back on its tray slot and returns home on the keypress. It does not finish the handoff. The arm is then idle and the next spoken request, such as "give me the suction", runs normally.
-- **The word "stop", heard locally.** Before the demo, click **Arm instant stop** and allow the microphone. The button turns red and says **Hearing stop**. A small on-device model posts `POST /api/estop` as soon as it hears "stop", including before the arm has started.
-
-The RoboDoc tab has to be focused for Ctrl+Alt to reach the page. The on-screen STOP button and Esc do the same retract.
+**Ctrl+Alt while the arm is moving** retracts it. The instrument goes back on its tray slot and the arm returns home, then sits idle for the next request. The RoboDoc tab has to be focused for the page to see the key. The on-screen STOP button and Esc do the same retract. The text box still accepts "stop".
 
 ## Demo without voice
 

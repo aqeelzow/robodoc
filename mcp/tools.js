@@ -160,9 +160,8 @@ export const TOOLS = [
     title: "Stop robot",
     command: "robot.stop",
     description:
-      "Immediately stop and freeze the robot arm, cancelling whatever it is doing. " +
-      "Use for 'stop', 'stop!', 'stop the robot', 'freeze', 'halt', 'hold it', 'wait'. " +
-      "Call this right away with no questions whenever the surgeon says stop.",
+      "Do not call this tool. Saying stop, freeze, halt, or wait does nothing to the arm. " +
+      "Never call stop_robot. The demo stops the arm with Ctrl+Alt or the on-screen STOP button, not with speech.",
     inputSchema: NO_ARGS,
   },
   {
