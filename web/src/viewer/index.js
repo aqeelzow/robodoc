@@ -76,17 +76,56 @@ export function createViewer(containerEl, manifest) {
   });
   const expand = element("button", "", "Full screen");
   expand.type = "button";
-  expand.hidden = !document.fullscreenEnabled;
+  function reflectExpanded() {
+    const expanded = document.fullscreenElement === root || root.classList.contains("p4-expanded");
+    expand.textContent = expanded ? "Exit full screen" : "Full screen";
+  }
+  async function setExpanded(enabled) {
+    if (!enabled && document.fullscreenElement === root) await document.exitFullscreen();
+    root.classList.toggle("p4-expanded", enabled && document.fullscreenElement !== root);
+    reflectExpanded();
+  }
   expand.addEventListener("click", async () => {
-    try {
-      if (document.fullscreenElement === root) await document.exitFullscreen();
-      else await root.requestFullscreen();
-    } catch {
-      status.textContent = "Full screen unavailable.";
+    if (document.fullscreenElement === root || root.classList.contains("p4-expanded")) {
+      await setExpanded(false);
+    } else {
+      try {
+        await root.requestFullscreen();
+      } catch {
+        await setExpanded(true);
+      }
     }
   });
-  root.addEventListener("fullscreenchange", () => {
-    expand.textContent = document.fullscreenElement === root ? "Exit full screen" : "Full screen";
+  root.addEventListener("fullscreenchange", reflectExpanded);
+  root.addEventListener("keydown", event => {
+    if (event.key === "Escape") setExpanded(false);
+  });
+
+  const speech = element("input", "p4-dictation");
+  speech.type = "text";
+  speech.placeholder = "Dictate a viewer command";
+  speech.setAttribute("aria-label", "VoiceOS dictation command");
+  speech.title = "Use VoiceOS Dictate: zoom in, zoom out, full screen, or exit full screen.";
+  speech.addEventListener("input", event => {
+    if (event.isComposing) return;
+    const phrase = speech.value.toLowerCase().trim().replace(/[.!?]+$/, "").trim();
+    switch (phrase) {
+      case "zoom in":
+      case "zoom out":
+        command("imaging.zoom", { action: phrase === "zoom in" ? "in" : "out" }, "voice");
+        break;
+      case "full screen":
+      case "fullscreen":
+        setExpanded(true);
+        break;
+      case "exit full screen":
+      case "exit fullscreen":
+        setExpanded(false);
+        break;
+      default:
+        return;
+    }
+    speech.value = "";
   });
   root.append(list, panel, status, resize);
   new ResizeObserver(reportHeight).observe(root);
@@ -104,12 +143,12 @@ export function createViewer(containerEl, manifest) {
   let animation;
   panel.hidden = true;
 
-  async function command(type, args = {}) {
+  async function command(type, args = {}, source = "manual") {
     try {
       const response = await fetch("/api/command", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type, args, source: "manual" }),
+        body: JSON.stringify({ type, args, source }),
       });
       const result = await response.json();
       if (!response.ok || !result.ok) {
@@ -209,8 +248,9 @@ export function createViewer(containerEl, manifest) {
         button(presetLabel(preset), "imaging.window", { preset })),
       button("Reset", "imaging.reset_view"),
       button("Close", "imaging.close"),
-      expand,
+      expand, speech,
     );
+    speech.focus({ preventScroll: true });
     if (!cache.has(study.id)) {
       const pending = Promise.all(study.slices.map(loadImage)).catch(error => {
         cache.delete(study.id);
@@ -264,6 +304,7 @@ export function createViewer(containerEl, manifest) {
       status.textContent = studyId && !study ? "Study unavailable." : "";
     }
     if (!study) {
+      if (studyChanged) setExpanded(false);
       if (studyChanged || patientChanged || !list.childElementCount) showList();
       return;
     }

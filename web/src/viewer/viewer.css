@@ -106,3 +106,22 @@
 .p4-resize:focus-visible { outline: 1px solid #ffd76a; outline-offset: -2px; }
 .p4-viewer:fullscreen { height: 100%; width: 100%; grid-template-rows: 1fr; }
 .p4-viewer:fullscreen .p4-resize { display: none; }
+
+.p4-viewer.p4-expanded {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100% !important;
+  z-index: 9999;
+  grid-template-rows: 1fr;
+}
+.p4-expanded .p4-resize { display: none; }
+.p4-dictation {
+  color: inherit;
+  background: #08090b;
+  border: 1px solid #52565e;
+  padding: 4px 8px;
+  font: inherit;
+  min-width: 0;
+}
+.p4-dictation:focus { outline: 1px solid #ffd76a; }
