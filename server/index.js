@@ -11,6 +11,9 @@ const moduleDir = path.dirname(fileURLToPath(import.meta.url));
 export const manifestPath = path.resolve(moduleDir, "../web/public/studies/manifest.json");
 const webRoot = path.resolve(moduleDir, "../web");
 const publicRoot = path.join(webRoot, "public");
+const distRoot = path.join(webRoot, "dist");
+// In production (e.g. Render) serve the built site from web/dist instead of the source page.
+const serveDist = process.env.NODE_ENV === "production" && existsSync(path.join(distRoot, "index.html"));
 
 const CONTENT_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -22,6 +25,9 @@ const CONTENT_TYPES = {
   ".jpeg": "image/jpeg",
   ".webp": "image/webp",
   ".svg": "image/svg+xml",
+  ".ico": "image/x-icon",
+  ".wasm": "application/wasm",
+  ".woff2": "font/woff2",
 };
 
 function send(res, status, body, headers = {}) {
@@ -41,8 +47,9 @@ function inside(root, candidate) {
 
 function serveUi(res, pathname) {
   let filePath;
+  const root = serveDist ? distRoot : publicRoot;
   if (pathname === "/" || pathname === "/index.html") {
-    filePath = path.join(webRoot, "index.html");
+    filePath = path.join(serveDist ? distRoot : webRoot, "index.html");
   } else {
     let decoded;
     try {
@@ -50,8 +57,8 @@ function serveUi(res, pathname) {
     } catch {
       return false;
     }
-    filePath = path.resolve(publicRoot, "." + decoded);
-    if (!inside(publicRoot, filePath)) return false;
+    filePath = path.resolve(root, "." + decoded);
+    if (!inside(root, filePath)) return false;
   }
   if (!existsSync(filePath) || !statSync(filePath).isFile()) return false;
   const type = CONTENT_TYPES[path.extname(filePath).toLowerCase()] ?? "application/octet-stream";
@@ -235,6 +242,13 @@ export function createApp({
         return;
       }
 
+      // VoiceOS MCP endpoint on the same port, so one free service runs everything (set MOUNT_MCP=1).
+      if (process.env.MOUNT_MCP === "1" && url.pathname === "/mcp") {
+        const { handleMcpHttp } = await import("../mcp/index.js");
+        await handleMcpHttp(req, res);
+        return;
+      }
+
       if (req.method === "GET" && serveUi(res, url.pathname)) return;
       send(res, 404, { ok: false, message: "Not found." });
     } catch (error) {
@@ -256,6 +270,8 @@ function isDirectRun() {
 if (isDirectRun()) {
   const manifest = loadManifest(manifestPath);
   const port = Number(process.env.PORT ?? 3000);
+  // The mounted MCP endpoint posts commands back to this same bridge.
+  process.env.ROBODOC_BRIDGE_URL ||= `http://127.0.0.1:${port}`;
   const server = createApp({ manifest });
   server.listen(port, "0.0.0.0", () => {
     console.log(`VoiceOR bridge listening on http://localhost:${port}`);

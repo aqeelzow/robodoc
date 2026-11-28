@@ -159,8 +159,7 @@ export function createServer() {
  * HTTP mode for VoiceOS's "paste an MCP server URL" install. Streamable HTTP,
  * stateless: each POST /mcp gets a fresh server + transport.
  */
-export function startHttp(port = Number(process.env.PORT || 8787), host = process.env.HOST || "0.0.0.0") {
-  const httpServer = http.createServer(async (req, res) => {
+export async function handleMcpHttp(req, res) {
     const path = (req.url || "/").split("?")[0];
     res.setHeader("access-control-allow-origin", "*");
     res.setHeader("access-control-allow-headers", "*");
@@ -200,7 +199,10 @@ export function startHttp(port = Number(process.env.PORT || 8787), host = proces
       log("http error:", err);
       if (!res.headersSent) res.writeHead(500).end();
     }
-  });
+}
+
+export function startHttp(port = Number(process.env.PORT || 8787), host = process.env.HOST || "0.0.0.0") {
+  const httpServer = http.createServer(handleMcpHttp);
   httpServer.listen(port, host, () => {
     log(`HTTP mode: paste http://localhost:${port}/mcp into VoiceOS (bridge at ${BRIDGE_URL}, ${enabledTools().length} tools)`);
   });

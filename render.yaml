@@ -1,0 +1,16 @@
+# Render Blueprint: one free web service runs the bridge, the built simulator site and VoiceOS's /mcp endpoint.
+services:
+  - type: web
+    name: robodoc
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/state
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: MOUNT_MCP
+        value: "1"
+      - key: NODE_VERSION
+        value: "22"
