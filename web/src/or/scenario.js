@@ -974,7 +974,9 @@ export function createScenarioRunner({ stage, arView, vitals, containerEl, manif
   syncDom();
   // How much slower the arm should move right now (1 = normal).
   function armTimeScale() {
-    return sc && (phase === "brief" || phase === "running") ? sc.armSlowdown || 1 : 1;
+    // Only the scripted wrong-instrument hand is slowed; once the arm is stopped, normal speed again.
+    if (!sc || !(phase === "brief" || phase === "running") || ctx?.done?.stop) return 1;
+    return sc.armSlowdown || 1;
   }
 
   function openMenu() {
